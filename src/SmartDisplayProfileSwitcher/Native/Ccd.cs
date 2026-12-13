@@ -1,0 +1,111 @@
+using System.Runtime.InteropServices;
+
+namespace SmartDisplayProfileSwitcher.Native;
+
+/// <summary>P/Invoke surface for the Windows CCD API (QueryDisplayConfig / SetDisplayConfig) and GDI mode changes.</summary>
+internal static class Ccd
+{
+    [StructLayout(LayoutKind.Sequential)] public struct LUID { public uint Low; public int High; }
+    [StructLayout(LayoutKind.Sequential)] public struct RATIONAL { public uint Num; public uint Den; }
+    [StructLayout(LayoutKind.Sequential)] public struct SOURCE_INFO { public LUID adapterId; public uint id; public uint modeInfoIdx; public uint statusFlags; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TARGET_INFO
+    {
+        public LUID adapterId; public uint id; public uint modeInfoIdx; public uint outputTechnology; public uint rotation;
+        public uint scaling; public RATIONAL refreshRate; public uint scanLineOrdering; public int targetAvailable; public uint statusFlags;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct PATH_INFO { public SOURCE_INFO sourceInfo; public TARGET_INFO targetInfo; public uint flags; }
+    [StructLayout(LayoutKind.Sequential)] public struct REGION { public uint cx; public uint cy; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SIGNAL_INFO
+    {
+        public ulong pixelRate; public RATIONAL hSyncFreq; public RATIONAL vSyncFreq; public REGION activeSize; public REGION totalSize;
+        public uint videoStandard; public uint scanLineOrdering;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct SOURCE_MODE { public uint width; public uint height; public uint pixelFormat; public int x; public int y; }
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    public struct MODE_INFO
+    {
+        [FieldOffset(0)] public uint infoType; [FieldOffset(4)] public uint id; [FieldOffset(8)] public LUID adapterId;
+        [FieldOffset(16)] public SIGNAL_INFO targetMode; [FieldOffset(16)] public SOURCE_MODE sourceMode;
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct TARGET_NAME
+    {
+        public uint type; public uint size; public LUID adapterId; public uint id;
+        public uint flags; public uint outputTechnology; public ushort edidManufactureId; public ushort edidProductCodeId; public uint connectorInstance;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string friendlyName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string devicePath;
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct SOURCE_NAME
+    {
+        public uint type; public uint size; public LUID adapterId; public uint id;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string gdiDeviceName;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra; public int dmFields;
+        public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput;
+        public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+        public int dmDisplayFlags; public int dmDisplayFrequency;
+        public int dmICMMethod; public int dmICMIntent; public int dmMediaType; public int dmDitherType;
+        public int dmReserved1; public int dmReserved2; public int dmPanningWidth; public int dmPanningHeight;
+    }
+
+    [DllImport("user32.dll")] public static extern int GetDisplayConfigBufferSizes(uint flags, out uint numPaths, out uint numModes);
+    [DllImport("user32.dll")] public static extern int QueryDisplayConfig(uint flags, ref uint numPaths, [Out] PATH_INFO[] paths, ref uint numModes, [Out] MODE_INFO[] modes, IntPtr topologyId);
+    [DllImport("user32.dll")] public static extern int SetDisplayConfig(uint numPaths, [In] PATH_INFO[]? paths, uint numModes, [In] MODE_INFO[]? modes, uint flags);
+    [DllImport("user32.dll")] public static extern int DisplayConfigGetDeviceInfo(ref TARGET_NAME req);
+    [DllImport("user32.dll")] public static extern int DisplayConfigGetDeviceInfo(ref SOURCE_NAME req);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettings(string deviceName, int modeNum, ref DEVMODE devMode);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettingsEx(string? deviceName, ref DEVMODE devMode, IntPtr hwnd, uint flags, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettingsEx(string? deviceName, IntPtr devMode, IntPtr hwnd, uint flags, IntPtr lParam);
+
+    public const uint QDC_ALL_PATHS = 1, QDC_ONLY_ACTIVE_PATHS = 2;
+    public const uint SDC_APPLY = 0x80, SDC_USE_SUPPLIED = 0x20, SDC_SAVE = 0x200, SDC_ALLOW_CHANGES = 0x400;
+    public const uint PATH_ACTIVE = 1, INVALID = 0xFFFFFFFF, MODE_SOURCE = 1, MODE_TARGET = 2;
+    public const uint GET_SOURCE_NAME = 1, GET_TARGET_NAME = 2;
+    public const int ENUM_CURRENT_SETTINGS = -1;
+    public const int DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000, DM_DISPLAYFREQUENCY = 0x400000;
+    public const uint CDS_UPDATEREGISTRY = 0x1, CDS_NORESET = 0x10000000;
+
+    public static void Check(int rc, string what)
+    {
+        if (rc != 0) throw new InvalidOperationException($"{what} failed (Win32 error {rc}).");
+    }
+
+    public static (PATH_INFO[] paths, MODE_INFO[] modes) Query(uint flags)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            Check(GetDisplayConfigBufferSizes(flags, out uint np, out uint nm), "GetDisplayConfigBufferSizes");
+            var paths = new PATH_INFO[np];
+            var modes = new MODE_INFO[nm];
+            int rc = QueryDisplayConfig(flags, ref np, paths, ref nm, modes, IntPtr.Zero);
+            if (rc == 122 && attempt < 5) continue; // ERROR_INSUFFICIENT_BUFFER: topology changed between calls
+            Check(rc, "QueryDisplayConfig");
+            Array.Resize(ref paths, (int)np);
+            Array.Resize(ref modes, (int)nm);
+            return (paths, modes);
+        }
+    }
+
+    public static TARGET_NAME? TargetName(LUID adapter, uint targetId)
+    {
+        var n = new TARGET_NAME { type = GET_TARGET_NAME, size = (uint)Marshal.SizeOf<TARGET_NAME>(), adapterId = adapter, id = targetId };
+        if (DisplayConfigGetDeviceInfo(ref n) != 0 || string.IsNullOrEmpty(n.devicePath)) return null;
+        return n;
+    }
+
+    public static string? SourceGdiName(LUID adapter, uint sourceId)
+    {
+        var n = new SOURCE_NAME { type = GET_SOURCE_NAME, size = (uint)Marshal.SizeOf<SOURCE_NAME>(), adapterId = adapter, id = sourceId };
+        return DisplayConfigGetDeviceInfo(ref n) == 0 ? n.gdiDeviceName : null;
+    }
+}

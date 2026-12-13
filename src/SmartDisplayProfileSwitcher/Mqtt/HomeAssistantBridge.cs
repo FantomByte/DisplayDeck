@@ -1,0 +1,196 @@
+using System.Text.Json;
+using MQTTnet;
+using SmartDisplayProfileSwitcher.Config;
+
+namespace SmartDisplayProfileSwitcher.Mqtt;
+
+/// <summary>
+/// Publishes the profiles to Home Assistant with MQTT discovery:
+///   select.&lt;node&gt;_displays_display_profile  (pick a profile / shows the current one)
+///   button.&lt;node&gt;_displays_&lt;profile&gt;       (one per profile)
+/// Topic and unique-ID layout is compatible with the original Python bridge, so existing entities carry over.
+/// </summary>
+public sealed class HomeAssistantBridge : IAsyncDisposable
+{
+    readonly MqttSettings _s;
+    readonly Func<IReadOnlyList<Profile>> _profiles;
+    readonly IMqttClient _client;
+    readonly CancellationTokenSource _cts = new();
+    readonly HashSet<string> _announcedButtons = new();
+    Task? _loop;
+    string _lastState = "None";
+
+    public event Action<string>? ProfileRequested;     // profile id
+    public event Action<string>? StatusChanged;
+    public string Status { get; private set; } = "Not started";
+
+    string Node => _s.EffectiveNodeId;
+    string Base => $"displayprofiles/{Node}";
+    string AvailTopic => $"{Base}/availability";
+    string StateTopic => $"{Base}/state";
+    string SetTopic => $"{Base}/set";
+    string HaStatusTopic => $"{_s.DiscoveryPrefix}/status";
+
+    public HomeAssistantBridge(MqttSettings settings, Func<IReadOnlyList<Profile>> profiles)
+    {
+        _s = settings;
+        _profiles = profiles;
+        _client = new MqttClientFactory().CreateMqttClient();
+        _client.ApplicationMessageReceivedAsync += OnMessage;
+        _client.DisconnectedAsync += e =>
+        {
+            if (!_cts.IsCancellationRequested) SetStatus($"Disconnected ({e.Reason})");
+            return Task.CompletedTask;
+        };
+    }
+
+    public void Start() => _loop = Task.Run(() => RunAsync(_cts.Token));
+
+    void SetStatus(string s)
+    {
+        if (s == Status) return;
+        Status = s;
+        Log.Info("MQTT: " + s);
+        StatusChanged?.Invoke(s);
+    }
+
+    async Task RunAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            if (!_client.IsConnected)
+            {
+                var delay = TimeSpan.FromSeconds(10);
+                try
+                {
+                    SetStatus($"Connecting to {_s.Host}:{_s.Port}…");
+                    var opts = new MqttClientOptionsBuilder()
+                        .WithTcpServer(_s.Host, _s.Port)
+                        .WithClientId($"smart-display-switcher-{Node}")
+                        .WithCredentials(_s.Username, _s.Password)
+                        .WithCleanSession(true)
+                        .WithKeepAlivePeriod(TimeSpan.FromSeconds(30))
+                        .WithWillTopic(AvailTopic).WithWillPayload("offline").WithWillRetain(true)
+                        .Build();
+                    var result = await _client.ConnectAsync(opts, ct);
+                    if (result.ResultCode != MqttClientConnectResultCode.Success)
+                        throw new InvalidOperationException(result.ResultCode.ToString());
+                    await _client.SubscribeAsync(new MqttClientSubscribeOptionsBuilder()
+                        .WithTopicFilter(SetTopic).WithTopicFilter(HaStatusTopic).Build(), ct);
+                    await AnnounceAsync(ct);
+                    SetStatus($"Connected to {_s.Host}");
+                }
+                catch (OperationCanceledException) { break; }
+                catch (Exception ex)
+                {
+                    var msg = ex.Message;   // MQTTnet puts the CONNACK result code (e.g. NotAuthorized) in the message
+                    bool auth = msg.Contains("NotAuthorized", StringComparison.OrdinalIgnoreCase) || msg.Contains("BadUserNameOrPassword", StringComparison.OrdinalIgnoreCase);
+                    if (auth) delay = TimeSpan.FromMinutes(2); // don't hammer the broker with a wrong password
+                    SetStatus(auth ? "Login rejected: check username/password" : $"Can't connect: {msg}");
+                }
+                try { if (!_client.IsConnected) await Task.Delay(delay, ct); } catch (OperationCanceledException) { break; }
+            }
+            else
+            {
+                try { await Task.Delay(2000, ct); } catch (OperationCanceledException) { break; }
+            }
+        }
+    }
+
+    Task OnMessage(MqttApplicationMessageReceivedEventArgs e)
+    {
+        var topic = e.ApplicationMessage.Topic;
+        var payload = e.ApplicationMessage.ConvertPayloadToString()?.Trim() ?? "";
+        if (topic == HaStatusTopic)
+        {
+            if (payload == "online") _ = AnnounceAsync(_cts.Token);   // Home Assistant restarted
+            return Task.CompletedTask;
+        }
+        if (topic == SetTopic)
+        {
+            var p = _profiles().FirstOrDefault(x => x.Name == payload) ?? _profiles().FirstOrDefault(x => x.Id == payload);
+            if (p is null) Log.Warn($"MQTT: unknown profile '{payload}'");
+            else ProfileRequested?.Invoke(p.Id);
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>(Re)publish discovery for all profiles. Call after profiles are added, renamed or deleted.</summary>
+    public async Task AnnounceAsync(CancellationToken ct = default)
+    {
+        if (!_client.IsConnected) return;
+        var profiles = _profiles();
+        var device = new Dictionary<string, object>
+        {
+            ["identifiers"] = new[] { $"displayprofiles_{Node}" },
+            ["name"] = $"{Environment.MachineName} Displays",
+            ["manufacturer"] = "Smart Display Profile Switcher",
+            ["model"] = "Windows display profiles",
+            ["sw_version"] = typeof(HomeAssistantBridge).Assembly.GetName().Version?.ToString(3) ?? "",
+        };
+
+        await PublishAsync($"{_s.DiscoveryPrefix}/select/{Node}_display/profile/config", JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["name"] = "Display profile",
+            ["unique_id"] = $"{Node}_display_profile",
+            ["object_id"] = $"{Node}_display_profile",
+            ["icon"] = "mdi:monitor-multiple",
+            ["options"] = profiles.Select(p => p.Name).ToArray(),
+            ["state_topic"] = StateTopic,
+            ["command_topic"] = SetTopic,
+            ["availability_topic"] = AvailTopic,
+            ["device"] = device,
+        }), ct);
+
+        var current = new HashSet<string>();
+        foreach (var p in profiles)
+        {
+            var key = p.Id.Replace('-', '_');
+            current.Add(key);
+            await PublishAsync($"{_s.DiscoveryPrefix}/button/{Node}_display/{key}/config", JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["name"] = p.Name,
+                ["unique_id"] = $"{Node}_display_{key}",
+                ["object_id"] = $"{Node}_display_{key}",
+                ["icon"] = "mdi:monitor-shimmer",
+                ["command_topic"] = SetTopic,
+                ["payload_press"] = p.Id,
+                ["availability_topic"] = AvailTopic,
+                ["device"] = device,
+            }), ct);
+        }
+        // Remove buttons for profiles that were deleted while we were running.
+        foreach (var gone in _announcedButtons.Except(current).ToList())
+            await PublishAsync($"{_s.DiscoveryPrefix}/button/{Node}_display/{gone}/config", "", ct);
+        _announcedButtons.Clear();
+        _announcedButtons.UnionWith(current);
+
+        await PublishAsync(AvailTopic, "online", ct);
+        await PublishAsync(StateTopic, _lastState, ct);
+    }
+
+    public async Task PublishStateAsync(Profile? current)
+    {
+        _lastState = current?.Name ?? "None";
+        if (_client.IsConnected) await PublishAsync(StateTopic, _lastState, _cts.Token);
+    }
+
+    Task PublishAsync(string topic, string payload, CancellationToken ct) =>
+        _client.PublishAsync(new MqttApplicationMessageBuilder().WithTopic(topic).WithPayload(payload).WithRetainFlag(true).Build(), ct);
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_client.IsConnected)
+            {
+                await PublishAsync(AvailTopic, "offline", CancellationToken.None);
+                await _client.DisconnectAsync();
+            }
+        }
+        catch { }
+        _cts.Cancel();
+        if (_loop is not null) { try { await _loop; } catch { } }
+        _client.Dispose();
+    }
+}

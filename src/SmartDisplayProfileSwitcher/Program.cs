@@ -1,0 +1,97 @@
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using SmartDisplayProfileSwitcher.Config;
+using SmartDisplayProfileSwitcher.Display;
+using SmartDisplayProfileSwitcher.UI;
+
+namespace SmartDisplayProfileSwitcher;
+
+internal static class Program
+{
+    public static readonly string PipeName = $"SmartDisplayProfileSwitcher-{Environment.UserName}";
+    const string MutexName = "Local\\SmartDisplayProfileSwitcher";
+
+    [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+
+    /// <summary>
+    ///   (no args) / --tray     start the tray app (or open Settings in the running one)
+    ///   &lt;profile&gt;             switch to a profile (by id or name), via the running app if there is one
+    ///   --list | --status      print profiles / monitors to the console
+    /// </summary>
+    [STAThread]
+    static int Main(string[] args)
+    {
+        var first = args.FirstOrDefault()?.Trim() ?? "--tray";
+        if (first.Equals("--profile", StringComparison.OrdinalIgnoreCase)) first = args.ElementAtOrDefault(1) ?? "--tray";
+
+        if (first is "--list" or "--status" or "--help" or "-h" or "/?")
+        {
+            AttachConsole(-1);
+            Console.WriteLine();
+            return PrintInfo(first);
+        }
+
+        using var mutex = new Mutex(true, MutexName, out bool isFirst);
+        bool tray = first.Equals("--tray", StringComparison.OrdinalIgnoreCase);
+
+        if (!isFirst)
+        {
+            // Hand the request to the running instance.
+            return SendToRunning(tray ? "show" : "apply " + first) ? 0 : 1;
+        }
+
+        if (!tray)
+        {
+            // Not running: switch once and exit.
+            var cfg = AppConfig.Load();
+            var p = cfg.Find(first);
+            if (p is null) { Log.Error($"CLI: unknown profile '{first}'"); return 2; }
+            try { DisplayManager.ApplyAsync(p).GetAwaiter().GetResult(); return 0; }
+            catch (Exception ex) { Log.Error($"CLI: {ex.Message}"); return 1; }
+        }
+
+        ApplicationConfiguration.Initialize();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => Log.Error("UI: " + e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("Fatal: " + e.ExceptionObject);
+        Application.Run(new TrayApp());
+        return 0;
+    }
+
+    static bool SendToRunning(string command)
+    {
+        try
+        {
+            using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
+            client.Connect(3000);
+            using var w = new StreamWriter(client) { AutoFlush = true };
+            w.WriteLine(command);
+            return true;
+        }
+        catch (Exception ex) { Log.Error($"Could not reach the running app: {ex.Message}"); return false; }
+    }
+
+    static int PrintInfo(string what)
+    {
+        if (what is "--help" or "-h" or "/?")
+        {
+            Console.WriteLine("SmartDisplayProfileSwitcher [--tray | <profile id or name> | --list | --status]");
+            return 0;
+        }
+        var cfg = AppConfig.Load();
+        var mons = DisplayManager.GetMonitors();
+        if (what == "--list")
+        {
+            var cur = DisplayManager.MatchCurrent(cfg.Profiles, mons);
+            foreach (var p in cfg.Profiles)
+                Console.WriteLine($"{(p == cur ? "*" : " ")} {p.Id,-16} {p.Name,-34} {p.Hotkey}");
+        }
+        else
+        {
+            foreach (var m in mons)
+                Console.WriteLine($"{(m.Active ? "on " : "off")} {m.HardwareId,-9} {m.FriendlyName,-16} " +
+                    (m.Active ? $"{m.Width}x{m.Height}@{m.RefreshHz}Hz at {m.X},{m.Y} {m.GdiName}" : ""));
+        }
+        return 0;
+    }
+}

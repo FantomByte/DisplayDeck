@@ -1,1 +1,76 @@
-# Smart-Display-Profile-Switcher
+# Smart Display Profile Switcher
+
+A small portable Windows tray app that switches between sets of monitors: all screens, just the TV, the main three, everything except one, or a virtual display only (headless). Each profile can have a global hotkey, and the profiles show up in **Home Assistant** over MQTT so you can switch remotely.
+
+- **One exe, no installer.** Settings live in `config.json` next to the exe.
+- **Reliable switching.** Uses the Windows display configuration API (`SetDisplayConfig`) to apply the whole layout in one step: which monitors are on, their positions, resolution, refresh rate and the primary monitor. Monitors are matched by their EDID ID, not by `\\.\DISPLAYn` numbers, which change whenever a monitor is turned off.
+- **Profiles are captured, not written by hand.** Arrange your screens in Windows Settings, then click *Save current layout as new profile*.
+- **Global hotkeys** per profile, e.g. `Ctrl+Alt+Win+1`.
+- **Home Assistant** via MQTT discovery: a *Display profile* dropdown that shows the current profile, plus a button per profile.
+- **Command line** for Stream Deck, scripts, etc.
+
+## Requirements
+
+- Windows 10 or 11, x64
+- For headless mode: a virtual display driver, such as [Virtual Display Driver (MttVDD)](https://github.com/VirtualDrivers/Virtual-Display-Driver). It needs a one-time admin install; after that it behaves like any other monitor in a profile.
+- For Home Assistant: an MQTT broker, e.g. the Mosquitto broker app, with the MQTT integration set up.
+
+## Getting started
+
+1. Download `SmartDisplayProfileSwitcher-win-x64.zip` from [Releases](../../releases), unzip it to a folder you can write to (e.g. `C:\Tools\SmartDisplayProfileSwitcher`), and run the exe.
+2. On first run it saves your current layout as a profile called *Current layout* and opens Settings.
+3. For each setup you want: arrange the screens in **Windows Settings › System › Display** (turn monitors on/off, drag them into place, pick the main display, set the refresh rate), then right-click the tray icon › **Save current layout as new profile…**
+4. In **Settings › Profiles**, give each profile a hotkey with **Set hotkey…**
+5. Tick **Start with Windows** in the tray menu or on the General tab.
+
+To change a profile later, arrange the screens and use **Update from current layout**.
+
+> **Headless tip:** in a profile with only the virtual display, all physical screens go dark. Give your "normal" profile a hotkey so you can get back without a screen, or switch back from Home Assistant.
+
+## Home Assistant
+
+1. In Home Assistant, create a user for the app (Settings › People › Users). With the Mosquitto broker app, Home Assistant users work as MQTT logins.
+2. In the app: **Settings › Home Assistant**, tick *Connect…*, enter the broker host (your Home Assistant IP), port `1883`, the username and password, then **Save**.
+3. A device called **`<PC name> Displays`** appears with:
+   - `select.<pc>_displays_display_profile`: choose a profile; shows the active one (or *unknown* for a layout that matches no profile)
+   - `button.<pc>_displays_<profile>`: one per profile
+
+Use them on dashboards, in automations (`select.select_option` / `button.press`), or by voice.
+
+The password is encrypted with Windows DPAPI for your user account, so it isn't stored in plain text. If you move `config.json` to another PC or user, enter the password again.
+
+MQTT topics (node ID defaults to the lowercase computer name):
+
+| Topic | Purpose |
+|---|---|
+| `displayprofiles/<node>/set` | Send a profile name or id to switch |
+| `displayprofiles/<node>/state` | Current profile name (retained), `None` if no match |
+| `displayprofiles/<node>/availability` | `online` / `offline` |
+
+## Command line
+
+```
+SmartDisplayProfileSwitcher.exe                 start in the tray (or open Settings if already running)
+SmartDisplayProfileSwitcher.exe <profile>       switch by id or name (handled by the running app if there is one)
+SmartDisplayProfileSwitcher.exe --list          list profiles, * marks the active one
+SmartDisplayProfileSwitcher.exe --status        list monitors and their current state
+```
+
+## Files
+
+| File | |
+|---|---|
+| `config.json` | Profiles, hotkeys, MQTT settings. Safe to edit by hand while the app is closed. |
+| `switcher.log` | What happened and why, for troubleshooting. |
+
+If the exe's folder isn't writable (e.g. Program Files), these go to `%APPDATA%\SmartDisplayProfileSwitcher` instead.
+
+## Building
+
+Requires the .NET 10 SDK.
+
+```
+dotnet publish src/SmartDisplayProfileSwitcher -c Release -o publish
+```
+
+This produces a self-contained single `SmartDisplayProfileSwitcher.exe` in `publish/`. Pushing a tag like `v1.0.0` builds it on GitHub Actions and attaches the zip to a release.

@@ -1,0 +1,202 @@
+using SmartDisplayProfileSwitcher.Config;
+using static SmartDisplayProfileSwitcher.Native.Ccd;
+
+namespace SmartDisplayProfileSwitcher.Display;
+
+public sealed record MonitorInfo(
+    string HardwareId, string DevicePath, string FriendlyName, bool Active,
+    int X, int Y, int Width, int Height, double RefreshHz, string? GdiName)
+{
+    public string DisplayName => string.IsNullOrWhiteSpace(FriendlyName) ? HardwareId : $"{FriendlyName} ({HardwareId})";
+}
+
+/// <summary>Reads and changes the display topology. Monitors are identified by EDID hardware ID + device path, never by \\.\DISPLAYn.</summary>
+public static class DisplayManager
+{
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    static string? HardwareIdFromPath(string path)
+    {
+        var parts = path.Split('#');                   // \\?\DISPLAY#GSM780D#5&1b3e...&UID4353#{guid}
+        return parts.Length > 1 ? parts[1] : null;
+    }
+
+    /// <summary>All connected monitors (active or not).</summary>
+    public static List<MonitorInfo> GetMonitors()
+    {
+        var (paths, modes) = Query(QDC_ALL_PATHS);
+        var byPath = new Dictionary<string, MonitorInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in paths)
+        {
+            if (p.targetInfo.targetAvailable == 0) continue;
+            var tn = TargetName(p.targetInfo.adapterId, p.targetInfo.id);
+            if (tn is null) continue;
+            var hw = HardwareIdFromPath(tn.Value.devicePath);
+            if (hw is null) continue;
+            bool active = (p.flags & PATH_ACTIVE) != 0;
+            if (byPath.TryGetValue(tn.Value.devicePath, out var existing) && (existing.Active || !active)) continue;
+
+            int x = 0, y = 0, w = 0, h = 0; double hz = 0; string? gdi = null;
+            if (active)
+            {
+                if (p.sourceInfo.modeInfoIdx != INVALID)
+                {
+                    var s = modes[p.sourceInfo.modeInfoIdx].sourceMode;
+                    x = s.x; y = s.y; w = (int)s.width; h = (int)s.height;
+                }
+                if (p.targetInfo.modeInfoIdx != INVALID)
+                {
+                    var v = modes[p.targetInfo.modeInfoIdx].targetMode.vSyncFreq;
+                    if (v.Den != 0) hz = Math.Round((double)v.Num / v.Den, 2);
+                }
+                gdi = SourceGdiName(p.sourceInfo.adapterId, p.sourceInfo.id);
+            }
+            byPath[tn.Value.devicePath] = new MonitorInfo(hw, tn.Value.devicePath, tn.Value.friendlyName ?? "", active, x, y, w, h, hz, gdi);
+        }
+        return byPath.Values.OrderByDescending(m => m.Active).ThenBy(m => m.X).ToList();
+    }
+
+    /// <summary>Find the connected monitor a layout entry refers to: exact device path first, then a unique hardware ID.</summary>
+    public static MonitorInfo? Resolve(LayoutEntry e, IReadOnlyList<MonitorInfo> monitors)
+    {
+        var exact = monitors.FirstOrDefault(m => string.Equals(m.DevicePath, e.DevicePath, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null) return exact;
+        var byHw = monitors.Where(m => string.Equals(m.HardwareId, e.HardwareId, StringComparison.OrdinalIgnoreCase)).ToList();
+        return byHw.Count == 1 ? byHw[0] : null;
+    }
+
+    /// <summary>The profile whose monitor set matches what is active now, or null.</summary>
+    public static Profile? MatchCurrent(IEnumerable<Profile> profiles, IReadOnlyList<MonitorInfo>? monitors = null)
+    {
+        monitors ??= GetMonitors();
+        var active = monitors.Where(m => m.Active).Select(m => m.DevicePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in profiles)
+        {
+            var want = p.Layout.Select(e => Resolve(e, monitors)?.DevicePath).ToList();
+            if (want.Count == 0 || want.Any(w => w is null)) continue;
+            if (want.Count == active.Count && want.All(w => active.Contains(w!))) return p;
+        }
+        return null;
+    }
+
+    /// <summary>Snapshot of the active monitors, usable as a new profile layout.</summary>
+    public static List<LayoutEntry> CaptureCurrent()
+    {
+        var mons = GetMonitors().Where(m => m.Active).ToList();
+        return mons.Select(m => new LayoutEntry
+        {
+            HardwareId = m.HardwareId,
+            DevicePath = m.DevicePath,
+            Name = m.FriendlyName,
+            X = m.X, Y = m.Y, Width = m.Width, Height = m.Height,
+            RefreshHz = (int)Math.Round(m.RefreshHz),
+            Primary = m.X == 0 && m.Y == 0,
+        }).ToList();
+    }
+
+    public static async Task ApplyAsync(Profile profile, CancellationToken ct = default)
+    {
+        if (!await Gate.WaitAsync(TimeSpan.FromSeconds(30), ct)) throw new InvalidOperationException("Another display switch is still running.");
+        try { await Task.Run(() => Apply(profile), ct); }
+        finally { Gate.Release(); }
+    }
+
+    static void Apply(Profile profile)
+    {
+        if (profile.Layout.Count == 0) throw new InvalidOperationException($"Profile '{profile.Name}' has no monitors.");
+        var monitors = GetMonitors();
+        var resolved = profile.Layout.Select(e => (entry: e, mon: Resolve(e, monitors))).ToList();
+        var missing = resolved.Where(r => r.mon is null).Select(r => r.entry.Label).ToList();
+        if (missing.Count > 0) throw new InvalidOperationException("Not connected: " + string.Join(", ", missing));
+
+        // Make sure exactly one monitor sits at 0,0 (that is what makes it primary).
+        var layout = Normalize(resolved.Select(r => (r.entry, r.mon!)).ToList());
+
+        SetActive(layout.Select(l => l.mon.DevicePath).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        Thread.Sleep(1200);
+        SetPositions(layout);
+        Thread.Sleep(600);
+        FixRefreshRates(layout);
+        Log.Info($"Applied profile '{profile.Name}'.");
+    }
+
+    static List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> Normalize(List<(LayoutEntry entry, MonitorInfo mon)> items)
+    {
+        var primary = items.FirstOrDefault(i => i.entry.Primary);
+        if (primary.entry is null) primary = items.FirstOrDefault(i => i.entry.X == 0 && i.entry.Y == 0);
+        if (primary.entry is null) primary = items[0];
+        int dx = primary.entry.X, dy = primary.entry.Y;
+        return items.Select(i => (i.entry, i.mon, i.entry.X - dx, i.entry.Y - dy)).ToList();
+    }
+
+    static void SetActive(HashSet<string> wantPaths)
+    {
+        var (paths, _) = Query(QDC_ALL_PATHS);
+        var chosen = new List<PATH_INFO>();
+        var usedSources = new HashSet<(int, uint, uint)>();
+        var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Keep the existing paths of monitors that are already on, so their source IDs stay put; then add the rest.
+        foreach (bool activePass in new[] { true, false })
+        {
+            foreach (var p0 in paths)
+            {
+                var p = p0;
+                if (p.targetInfo.targetAvailable == 0) continue;
+                if (((p.flags & PATH_ACTIVE) != 0) != activePass) continue;
+                var tn = TargetName(p.targetInfo.adapterId, p.targetInfo.id);
+                if (tn is null || !wantPaths.Contains(tn.Value.devicePath) || done.Contains(tn.Value.devicePath)) continue;
+                var sk = (p.sourceInfo.adapterId.High, p.sourceInfo.adapterId.Low, p.sourceInfo.id);
+                if (usedSources.Contains(sk)) continue;
+                p.flags = PATH_ACTIVE;
+                p.sourceInfo.modeInfoIdx = INVALID;
+                p.targetInfo.modeInfoIdx = INVALID;
+                chosen.Add(p); usedSources.Add(sk); done.Add(tn.Value.devicePath);
+            }
+        }
+        if (done.Count != wantPaths.Count) throw new InvalidOperationException("Could not find a free display path for every monitor.");
+        Check(SetDisplayConfig((uint)chosen.Count, chosen.ToArray(), 0, null, SDC_APPLY | SDC_USE_SUPPLIED | SDC_ALLOW_CHANGES | SDC_SAVE), "SetDisplayConfig (topology)");
+    }
+
+    static void SetPositions(List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> layout)
+    {
+        var map = layout.ToDictionary(l => l.mon.DevicePath, StringComparer.OrdinalIgnoreCase);
+        var (paths, modes) = Query(QDC_ONLY_ACTIVE_PATHS);
+        for (int i = 0; i < paths.Length; i++)
+        {
+            var tn = TargetName(paths[i].targetInfo.adapterId, paths[i].targetInfo.id);
+            if (tn is null || !map.TryGetValue(tn.Value.devicePath, out var l)) continue;
+            uint mi = paths[i].sourceInfo.modeInfoIdx;
+            if (mi == INVALID || modes[mi].infoType != MODE_SOURCE) continue;
+            bool resChange = l.entry.Width > 0 && (modes[mi].sourceMode.width != (uint)l.entry.Width || modes[mi].sourceMode.height != (uint)l.entry.Height);
+            modes[mi].sourceMode.x = l.x;
+            modes[mi].sourceMode.y = l.y;
+            if (resChange)
+            {
+                modes[mi].sourceMode.width = (uint)l.entry.Width;
+                modes[mi].sourceMode.height = (uint)l.entry.Height;
+                paths[i].targetInfo.modeInfoIdx = INVALID; // let Windows pick a matching signal mode
+            }
+        }
+        Check(SetDisplayConfig((uint)paths.Length, paths, (uint)modes.Length, modes, SDC_APPLY | SDC_USE_SUPPLIED | SDC_ALLOW_CHANGES | SDC_SAVE), "SetDisplayConfig (layout)");
+    }
+
+    static void FixRefreshRates(List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> layout)
+    {
+        var live = GetMonitors();
+        bool changed = false;
+        foreach (var l in layout.Where(l => l.entry.RefreshHz > 0))
+        {
+            var m = live.FirstOrDefault(x => x.Active && string.Equals(x.DevicePath, l.mon.DevicePath, StringComparison.OrdinalIgnoreCase));
+            if (m?.GdiName is null || Math.Abs(m.RefreshHz - l.entry.RefreshHz) <= 1) continue;
+            var dm = new DEVMODE { dmSize = (short)System.Runtime.InteropServices.Marshal.SizeOf<DEVMODE>() };
+            if (!EnumDisplaySettings(m.GdiName, ENUM_CURRENT_SETTINGS, ref dm)) continue;
+            dm.dmDisplayFrequency = l.entry.RefreshHz;
+            dm.dmFields = DM_DISPLAYFREQUENCY | DM_PELSWIDTH | DM_PELSHEIGHT;
+            int rc = ChangeDisplaySettingsEx(m.GdiName, ref dm, IntPtr.Zero, CDS_UPDATEREGISTRY | CDS_NORESET, IntPtr.Zero);
+            Log.Info($"Refresh {m.HardwareId}: {m.RefreshHz} -> {l.entry.RefreshHz} Hz (rc {rc})");
+            changed |= rc == 0;
+        }
+        if (changed) ChangeDisplaySettingsEx(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+    }
+}

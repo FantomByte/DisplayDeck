@@ -1,0 +1,12 @@
+bin/
+obj/
+out/
+publish/
+*.user
+.vs/
+.vscode/
+# runtime files written next to the exe
+config.json
+config.json.tmp
+switcher.log
+switcher.log.old
