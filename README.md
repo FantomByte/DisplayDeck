@@ -68,12 +68,34 @@ Expand a profile on the **Profiles** page to change, without making a new profil
 - **Sound output**: the playback device to switch to, for example the TV's HDMI audio for *TV only* and your speakers for the desk.
 - **Volume**: the volume of that output after switching, for example lower for TV speakers.
 - **Microphone**: the default recording device, for example your headset at the desk.
+- **TV**: turn the TV on first (switching waits for its screen) or off afterwards. See [TV](#tv).
+- **Open a workspace**: after switching, open a workspace's programs on their screens. See [Workspaces](#workspaces).
 - **Programs**: something to run when switching to the profile (for example `steam://open/bigpicture`) and something to run when switching away (`steam://close/bigpicture`). **Use Steam Big Picture** fills both in. Alternatively, have the app close the program it started.
 - **Switch automatically when a program starts**: list programs such as `moonlight.exe` or a game, and the app switches to the profile when one of them starts, and back to the previous profile when they all close (if you want). Only the start triggers a switch, so you can still switch away while the program runs.
 - **Ask to keep this layout**: after a switch from a hotkey, the tray or Settings, a countdown goes back to the previous layout (screens, sound and programs) unless you click *Keep changes*, so a layout you can't see never leaves you stuck. Turn it off for layouts you don't watch from the desk, such as the virtual display. **Settings › General** sets when it asks (never, local switches only, or always) and for how long.
 
 <p align="center">
-  <img src="docs/screenshots/profile-options.png" width="640" alt="An expanded profile with per-screen HDR, scale, brightness and input, plus sound output, volume and microphone">
+  <img src="docs/screenshots/profile-options.png" width="640" alt="An expanded profile with per-screen HDR, scale, brightness and input, sound output, volume and microphone, TV power and a workspace to open">
+</p>
+
+## Workspaces
+
+A workspace is a set of programs, each started if it isn't running and put on a screen: maximized, on a half, a third or two thirds, or exactly where it was. In **Settings › Workspaces**, arrange your windows and click **Save open windows**, or build one by hand with **Add program**. Open a workspace with its own hotkey, from Stream Deck or Home Assistant, with `DisplayDeck.exe --workspace <name>`, or automatically after switching to a profile (**Open a workspace** in the profile's options).
+
+<p align="center">
+  <img src="docs/screenshots/workspaces.png" width="640" alt="A workspace with Chrome and VS Code side by side on the ultrawide, Spotify and Discord on the side monitors">
+</p>
+
+## TV
+
+DisplayDeck can turn your TV on before switching to a profile that uses it, and off when switching to one that doesn't (**TV** in the profile's options). In **Settings › TV**, click **Find** to look for LG webOS TVs on your network, then **Pair** and accept the prompt on the TV.
+
+- **Turning on** uses Wake-on-LAN, which most smart TVs support. On LG TVs, turn on *Turn on via Wi-Fi* (or *Mobile TV On*) under Settings › General › Devices. With *Quick Start+* the TV wakes faster.
+- **Turning off** works with LG webOS TVs.
+- Also from the TV key on Stream Deck, the TV switch in Home Assistant, and `DisplayDeck.exe --tv on|off|toggle`.
+
+<p align="center">
+  <img src="docs/screenshots/tv.png" width="640" alt="TV settings with the TV's address, screen, pairing and on/off buttons">
 </p>
 
 ## More settings

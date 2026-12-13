@@ -100,7 +100,7 @@ public partial class WorkspacesPage : Page
                 x.Screen = sIds[j];
                 x.ScreenName = _monitors.FirstOrDefault(m => m.HardwareId == sIds[j]) is { } m ? (string.IsNullOrWhiteSpace(m.FriendlyName) ? m.HardwareId : m.FriendlyName) : null;
             }));
-            screen.Width = 220; screen.Margin = new Thickness(8, 0, 0, 0);
+            screen.Width = 245; screen.Margin = new Thickness(8, 0, 0, 0);
             Grid.SetColumn(screen, 1); grid.Children.Add(screen);
 
             var places = Workspaces.Placements.Where(p => p.Key != "Custom" || a.Placement == "Custom").ToList();

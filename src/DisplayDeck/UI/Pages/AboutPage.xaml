@@ -9,13 +9,13 @@
 
         <ui:CardControl>
             <ui:CardControl.Icon>
-                <ui:ImageIcon Source="pack://application:,,,/Assets/app.ico" Width="32" Height="32" />
+                <ui:ImageIcon Source="pack://application:,,,/Assets/app.png" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality" />
             </ui:CardControl.Icon>
             <ui:CardControl.Header>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Style="{StaticResource CardTitle}" Text="DisplayDeck" FontWeight="SemiBold" />
                     <TextBlock Style="{StaticResource CardDescription}" Text="A Smarter Display Profile Switcher" />
-                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Margin="0,4,0,0" Text="Switch between sets of monitors with a hotkey, from the notification area, Stream Deck or Home Assistant. Formerly Smart Display Profile Switcher." />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Margin="0,4,0,0" Text="Switch screens, sound, your TV and workspaces of programs with a hotkey, from the notification area, Stream Deck or Home Assistant. Formerly Smart Display Profile Switcher." />
                 </StackPanel>
             </ui:CardControl.Header>
             <TextBlock x:Name="VersionText" Style="{StaticResource CardDescription}" VerticalAlignment="Center" />
@@ -67,7 +67,7 @@
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Style="{StaticResource CardTitle}" Text="Use from scripts, Stream Deck or shortcuts" />
                     <TextBlock Style="{StaticResource CardDescription}" FontFamily="Cascadia Mono, Consolas" Margin="0,6,0,0"
-                               Text="DisplayDeck.exe &lt;profile&gt;   switch by id or name&#x0a;DisplayDeck.exe --list      list profiles&#x0a;DisplayDeck.exe --status    list monitors&#x0a;DisplayDeck.exe --audio     list sound outputs" />
+                               Text="DisplayDeck.exe &lt;profile&gt;            switch by id or name&#x0a;DisplayDeck.exe --rescue             back to the rescue profile&#x0a;DisplayDeck.exe --workspace &lt;name&gt;   open a workspace&#x0a;DisplayDeck.exe --tv on|off|toggle   turn the TV on or off&#x0a;DisplayDeck.exe --list               list profiles&#x0a;DisplayDeck.exe --status             list monitors&#x0a;DisplayDeck.exe --audio              list sound outputs" />
                 </StackPanel>
             </ui:CardControl.Header>
         </ui:CardControl>

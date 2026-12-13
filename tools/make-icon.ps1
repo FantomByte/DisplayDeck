@@ -1,5 +1,5 @@
 # Draws the app icon (two overlapping monitors, one per profile) and writes
-# src/DisplayDeck/Assets/app.ico plus a 256 px PNG for the README.
+# src/DisplayDeck/Assets/app.ico, a 256 px Assets/app.png for in-app images, and docs/icon.png for the README.
 # Run from the repo root:  pwsh tools/make-icon.ps1
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'Stop'
@@ -77,7 +77,11 @@ $pngs = foreach ($s in $sizes) {
     $b = Render $s
     $ms = [System.IO.MemoryStream]::new()
     $b.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-    if ($s -eq 256) { $b.Save((Join-Path $root 'docs/icon.png'), [System.Drawing.Imaging.ImageFormat]::Png) }
+    if ($s -eq 256) {
+        $b.Save((Join-Path $root 'docs/icon.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+        # WPF shows an .ico's first (16 px) image when scaled, so in-app images use this PNG.
+        $b.Save((Join-Path $assets 'app.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+    }
     $b.Dispose()
     , $ms.ToArray()
 }
