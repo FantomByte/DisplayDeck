@@ -2,7 +2,7 @@
 
 # DisplayDeck
 
-**A Smarter Display Profile Switcher.** Formerly *Smart Display Profile Switcher*.
+**A Smarter Display Profile Switcher.**
 
 🌐 **[displaydeck.fantombyte.com](https://displaydeck.fantombyte.com/)** · [Download](../../releases/latest)
 
