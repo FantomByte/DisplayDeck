@@ -18,6 +18,12 @@ public sealed class LayoutEntry
     public bool Primary { get; set; }
     /// <summary>Turn HDR on or off when switching; null leaves it as it is.</summary>
     public bool? Hdr { get; set; }
+    /// <summary>Display scaling in percent (100, 125, 150…); null leaves it as it is.</summary>
+    public int? Scale { get; set; }
+    /// <summary>Brightness in percent, set over DDC/CI; null leaves it as it is.</summary>
+    public int? Brightness { get; set; }
+    /// <summary>MCCS input source code set over DDC/CI (e.g. 0x11 = HDMI 1); null leaves it as it is.</summary>
+    public int? Input { get; set; }
 
     [JsonIgnore] public string Label => string.IsNullOrWhiteSpace(Name) ? HardwareId : $"{Name} ({HardwareId})";
 }
@@ -32,6 +38,11 @@ public sealed class Profile
     /// <summary>Playback device to make the default; null leaves the sound output as it is.</summary>
     public string? AudioDeviceId { get; set; }
     public string? AudioDeviceName { get; set; }
+    /// <summary>Volume of the sound output in percent after switching; null leaves it as it is.</summary>
+    public int? Volume { get; set; }
+    /// <summary>Recording device to make the default microphone; null leaves it as it is.</summary>
+    public string? MicDeviceId { get; set; }
+    public string? MicDeviceName { get; set; }
 
     /// <summary>Command, program or URL to run after switching to this profile (e.g. steam://open/bigpicture).</summary>
     public string? StartCommand { get; set; }

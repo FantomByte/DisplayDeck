@@ -29,6 +29,8 @@ public partial class ProfilesPage : Page
     }
 
     bool _pendingRebuild;
+    List<AudioDevice> _mics = [];
+    List<MonitorInfo> _monitors = [];
 
     /// <summary>Expands a profile's card (used by the test pipe command).</summary>
     public void Expand(string id) { _expanded.Add(id); Rebuild(); }
@@ -45,6 +47,8 @@ public partial class ProfilesPage : Page
         _pendingRebuild = false;
         List<AudioDevice> audio;
         try { audio = AudioDevices.GetPlaybackDevices(); } catch (Exception ex) { Log.Warn("Audio devices: " + ex.Message); audio = []; }
+        try { _mics = AudioDevices.GetRecordingDevices(); } catch (Exception ex) { Log.Warn("Recording devices: " + ex.Message); _mics = []; }
+        try { _monitors = DisplayManager.GetMonitors(); } catch { _monitors = []; }
         var errors = App.HotkeyErrors;
         HotkeyWarning.IsOpen = errors.Count > 0;
         HotkeyWarning.Message = string.Join("  ·  ", errors);
@@ -110,15 +114,16 @@ public partial class ProfilesPage : Page
         // ----- screens -----
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 160 });
-        for (int i = 0; i < 4; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        for (int i = 0; i < 3; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         int row = 0;
         void Cell(FrameworkElement el, int col) { Grid.SetRow(el, row); Grid.SetColumn(el, col); el.Margin = new Thickness(0, 4, 12, 4); el.VerticalAlignment = VerticalAlignment.Center; grid.Children.Add(el); }
 
         grid.RowDefinitions.Add(new RowDefinition());
-        foreach (var (h, c) in new[] { ("Monitor", 0), ("Resolution", 1), ("Refresh", 2), ("Position", 3), ("HDR", 4) })
+        foreach (var (h, c) in new[] { ("Monitor", 0), ("Resolution", 1), ("Refresh", 2), ("Position", 3) })
             Cell(Ui.Text(h, "CardDescription"), c);
         foreach (var l in p.Layout.OrderByDescending(l => l.Primary).ThenBy(l => l.X))
         {
+            if (row > 0) { row++; grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) }); }
             row++;
             grid.RowDefinitions.Add(new RowDefinition());
             var nameCell = new DockPanel { LastChildFill = true };
@@ -132,10 +137,43 @@ public partial class ProfilesPage : Page
             Cell(Ui.Text(l.Width > 0 ? $"{l.Width} × {l.Height}" : "Automatic", "CardTitle"), 1);
             Cell(Ui.Text(l.RefreshHz > 0 ? $"{l.RefreshHz} Hz" : "Automatic", "CardTitle"), 2);
             Cell(Ui.Text($"{l.X}, {l.Y}", "CardTitle"), 3);
+
+            // Second line: per-screen settings.
+            row++;
+            grid.RowDefinitions.Add(new RowDefinition());
+            var settings = new WrapPanel();
+            var live = DisplayManager.Resolve(l, _monitors);
+
             var hdr = Combo(new[] { "Leave as is", "On", "Off" }, l.Hdr switch { true => 1, false => 2, _ => 0 }, i =>
                 App.Update(c => { var e = Entry(c, p.Id, l); if (e is not null) e.Hdr = i switch { 1 => true, 2 => false, _ => null }; }));
-            hdr.MinWidth = 128;
-            Cell(hdr, 4);
+            settings.Children.Add(Labeled("HDR", hdr, "Turn HDR on or off for this screen."));
+
+            int maxScale = live is { Active: true, ScaleMax: > 0 } ? live.ScaleMax : 300;
+            var scales = new List<int?> { null };
+            scales.AddRange(Native.Ccd.ScaleSteps.Where(s => s <= maxScale).Select(s => (int?)s));
+            if (l.Scale is { } ls && !scales.Contains(ls)) scales.Add(ls);
+            var scaleNames = scales.Select(s => s is null ? "Leave as is" : live?.ScaleRecommended == s ? $"{s}% (recommended)" : $"{s}%");
+            var scale = Combo(scaleNames, scales.IndexOf(l.Scale), i =>
+                App.Update(c => { var e = Entry(c, p.Id, l); if (e is not null) e.Scale = scales[i]; }));
+            settings.Children.Add(Labeled("Scale", scale, "Size of text, apps and other items on this screen, as in Windows display settings."));
+
+            var levels = new List<int?> { null };
+            for (int b = 0; b <= 100; b += 10) levels.Add(b);
+            if (l.Brightness is { } lb && !levels.Contains(lb)) levels.Add(lb);
+            var bright = Combo(levels.Select(b => b is null ? "Leave as is" : $"{b}%"), levels.IndexOf(l.Brightness), i =>
+                App.Update(c => { var e = Entry(c, p.Id, l); if (e is not null) e.Brightness = levels[i]; }));
+            settings.Children.Add(Labeled("Brightness", bright, "Set over DDC/CI, like the monitor's own buttons. DDC/CI must be on in the monitor's menu. TVs usually don't support it."));
+
+            var inputs = new List<int?> { null };
+            inputs.AddRange(Ddc.Inputs.Select(x => (int?)x.Code));
+            if (l.Input is { } li && !inputs.Contains(li)) inputs.Add(li);
+            var input = Combo(inputs.Select(x => x is null ? "Leave as is" : Ddc.InputName(x.Value)), inputs.IndexOf(l.Input), i =>
+                App.Update(c => { var e = Entry(c, p.Id, l); if (e is not null) e.Input = inputs[i]; }));
+            settings.Children.Add(Labeled("Input", input, "Switch the monitor to another input over DDC/CI, for example a console or laptop. The screen then shows that device instead of this PC."));
+
+            Grid.SetRow(settings, row); Grid.SetColumn(settings, 0); Grid.SetColumnSpan(settings, 4);
+            settings.Margin = new Thickness(0, 0, 0, 4);
+            grid.Children.Add(settings);
         }
         root.Children.Add(grid);
 
@@ -160,6 +198,34 @@ public partial class ProfilesPage : Page
         audioBox.MinWidth = 300;
         root.Children.Add(SettingRow(SymbolRegular.Speaker224, "Sound output",
             "Where sound plays after switching. A TV's sound appears here once the TV has been turned on at least once.", audioBox));
+
+        var vols = new List<int?> { null };
+        for (int v = 10; v <= 100; v += 10) vols.Add(v);
+        if (p.Volume is { } pv && !vols.Contains(pv)) vols.Add(pv);
+        var volBox = Combo(vols.Select(v => v is null ? "Don't change" : $"{v}%"), vols.IndexOf(p.Volume), i => App.Update(c => c.Find(p.Id)!.Volume = vols[i]));
+        volBox.MinWidth = 300;
+        root.Children.Add(SettingRow(SymbolRegular.Speaker224, "Volume",
+            "Volume of the sound output after switching, for example lower for TV speakers.", volBox));
+
+        var micNames = new List<string> { "Don't change" };
+        var micIds = new List<string?> { null };
+        foreach (var d in _mics) { micNames.Add(d.Name); micIds.Add(d.Id); }
+        int micSel = 0;
+        if (!string.IsNullOrEmpty(p.MicDeviceId))
+        {
+            var match = AudioDevices.Find(p.MicDeviceId, p.MicDeviceName, _mics);
+            if (match is not null) micSel = micIds.IndexOf(match.Id);
+            else { micNames.Add($"{p.MicDeviceName ?? "Saved device"} (not connected)"); micIds.Add(p.MicDeviceId); micSel = micIds.Count - 1; }
+        }
+        var micBox = Combo(micNames, micSel, i => App.Update(c =>
+        {
+            var x = c.Find(p.Id)!;
+            x.MicDeviceId = micIds[i];
+            x.MicDeviceName = micIds[i] is null ? null : i < _mics.Count + 1 ? _mics[i - 1].Name : p.MicDeviceName;
+        }));
+        micBox.MinWidth = 300;
+        root.Children.Add(SettingRow(SymbolRegular.Mic24, "Microphone",
+            "The default microphone after switching, for example your headset at the desk.", micBox));
 
         // ----- programs -----
         root.Children.Add(Divider());
@@ -260,6 +326,18 @@ public partial class ProfilesPage : Page
         g.Children.Add(control);
         g.Margin = new Thickness(0, 2, 0, 2);
         return g;
+    }
+
+    static FrameworkElement Labeled(string label, ComboBox box, string tip)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 20, 2), ToolTip = tip };
+        var t = Ui.Text(label, "CardDescription");
+        t.VerticalAlignment = VerticalAlignment.Center;
+        t.Margin = new Thickness(0, 0, 8, 0);
+        sp.Children.Add(t);
+        box.MinWidth = 140;
+        sp.Children.Add(box);
+        return sp;
     }
 
     static ComboBox Combo(IEnumerable<string> items, int selected, Action<int> changed)

@@ -8,6 +8,8 @@ namespace SmartDisplayProfileSwitcher.Mqtt;
 /// Publishes the profiles to Home Assistant with MQTT discovery:
 ///   select.&lt;node&gt;_displays_display_profile  (pick a profile / shows the current one)
 ///   button.&lt;node&gt;_displays_&lt;profile&gt;       (one per profile)
+///   sensor.&lt;node&gt;_displays_screens_on       (how many screens are on; their names as an attribute)
+///   sensor.&lt;node&gt;_displays_sound_output     (the default playback device)
 /// Topic and unique-ID layout is compatible with the original Python bridge, so existing entities carry over.
 /// </summary>
 public sealed class HomeAssistantBridge : IAsyncDisposable
@@ -19,6 +21,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     readonly HashSet<string> _announcedButtons = new();
     Task? _loop;
     string _lastState = "None";
+    string? _screensCount, _screensAttrs, _sound;
 
     public event Action<string>? ProfileRequested;     // profile id
     public event Action<string>? StatusChanged;
@@ -30,6 +33,9 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     string StateTopic => $"{Base}/state";
     string SetTopic => $"{Base}/set";
     string HaStatusTopic => $"{_s.DiscoveryPrefix}/status";
+    string ScreensTopic => $"{Base}/screens";
+    string ScreensAttrTopic => $"{Base}/screens/attributes";
+    string SoundTopic => $"{Base}/sound_output";
 
     public HomeAssistantBridge(MqttSettings settings, Func<IReadOnlyList<Profile>> profiles)
     {
@@ -142,6 +148,28 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             ["device"] = device,
         }), ct);
 
+        await PublishAsync($"{_s.DiscoveryPrefix}/sensor/{Node}_display/screens/config", JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["name"] = "Screens on",
+            ["unique_id"] = $"{Node}_display_screens_on",
+            ["object_id"] = $"{Node}_display_screens_on",
+            ["icon"] = "mdi:monitor-multiple",
+            ["state_topic"] = ScreensTopic,
+            ["json_attributes_topic"] = ScreensAttrTopic,
+            ["availability_topic"] = AvailTopic,
+            ["device"] = device,
+        }), ct);
+        await PublishAsync($"{_s.DiscoveryPrefix}/sensor/{Node}_display/sound_output/config", JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["name"] = "Sound output",
+            ["unique_id"] = $"{Node}_display_sound_output",
+            ["object_id"] = $"{Node}_display_sound_output",
+            ["icon"] = "mdi:speaker",
+            ["state_topic"] = SoundTopic,
+            ["availability_topic"] = AvailTopic,
+            ["device"] = device,
+        }), ct);
+
         var current = new HashSet<string>();
         foreach (var p in profiles)
         {
@@ -167,6 +195,21 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
 
         await PublishAsync(AvailTopic, "online", ct);
         await PublishAsync(StateTopic, _lastState, ct);
+        if (_screensCount is not null) { await PublishAsync(ScreensTopic, _screensCount, ct); await PublishAsync(ScreensAttrTopic, _screensAttrs!, ct); }
+        if (_sound is not null) await PublishAsync(SoundTopic, _sound, ct);
+    }
+
+    /// <summary>Publishes which screens are on and the sound output, if they changed.</summary>
+    public async Task PublishStatusAsync(IReadOnlyList<string> screens, string? sound)
+    {
+        var count = screens.Count.ToString();
+        var attrs = JsonSerializer.Serialize(new Dictionary<string, object> { ["screens"] = screens });
+        var snd = string.IsNullOrEmpty(sound) ? "None" : sound;
+        bool screensChanged = count != _screensCount || attrs != _screensAttrs, soundChanged = snd != _sound;
+        _screensCount = count; _screensAttrs = attrs; _sound = snd;
+        if (!_client.IsConnected) return;
+        if (screensChanged) { await PublishAsync(ScreensAttrTopic, attrs, _cts.Token); await PublishAsync(ScreensTopic, count, _cts.Token); }
+        if (soundChanged) await PublishAsync(SoundTopic, snd, _cts.Token);
     }
 
     public async Task PublishStateAsync(Profile? current)

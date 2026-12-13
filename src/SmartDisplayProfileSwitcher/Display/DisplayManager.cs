@@ -5,7 +5,8 @@ namespace SmartDisplayProfileSwitcher.Display;
 
 public sealed record MonitorInfo(
     string HardwareId, string DevicePath, string FriendlyName, bool Active,
-    int X, int Y, int Width, int Height, double RefreshHz, string? GdiName, bool HdrSupported = false, bool HdrEnabled = false)
+    int X, int Y, int Width, int Height, double RefreshHz, string? GdiName, bool HdrSupported = false, bool HdrEnabled = false,
+    int Scale = 0, int ScaleRecommended = 0, int ScaleMax = 0)
 {
     public string DisplayName => string.IsNullOrWhiteSpace(FriendlyName) ? HardwareId : $"{FriendlyName} ({HardwareId})";
 }
@@ -37,6 +38,7 @@ public static class DisplayManager
             if (byPath.TryGetValue(tn.Value.devicePath, out var existing) && (existing.Active || !active)) continue;
 
             int x = 0, y = 0, w = 0, h = 0; double hz = 0; string? gdi = null; bool hdrOk = false, hdrOn = false;
+            int scale = 0, scaleRec = 0, scaleMax = 0;
             if (active)
             {
                 if (p.sourceInfo.modeInfoIdx != INVALID)
@@ -51,8 +53,9 @@ public static class DisplayManager
                 }
                 gdi = SourceGdiName(p.sourceInfo.adapterId, p.sourceInfo.id);
                 (hdrOk, hdrOn) = GetHdr(p.targetInfo.adapterId, p.targetInfo.id);
+                if (GetScale(p.sourceInfo.adapterId, p.sourceInfo.id) is { } sc) (scale, scaleRec, scaleMax) = sc;
             }
-            byPath[tn.Value.devicePath] = new MonitorInfo(hw, tn.Value.devicePath, tn.Value.friendlyName ?? "", active, x, y, w, h, hz, gdi, hdrOk, hdrOn);
+            byPath[tn.Value.devicePath] = new MonitorInfo(hw, tn.Value.devicePath, tn.Value.friendlyName ?? "", active, x, y, w, h, hz, gdi, hdrOk, hdrOn, scale, scaleRec, scaleMax);
         }
         return byPath.Values.OrderByDescending(m => m.Active).ThenBy(m => m.X).ToList();
     }
@@ -93,6 +96,7 @@ public static class DisplayManager
             RefreshHz = (int)Math.Round(m.RefreshHz),
             Primary = m.X == 0 && m.Y == 0,
             Hdr = m.HdrSupported ? m.HdrEnabled : null,
+            Scale = m.Scale > 0 ? m.Scale : null,
         }).ToList();
     }
 
@@ -120,6 +124,8 @@ public static class DisplayManager
         Thread.Sleep(600);
         FixRefreshRates(layout);
         ApplyHdr(layout);
+        ApplyScale(layout);
+        ApplyMonitorControls(layout);
         Log.Info($"Applied profile '{profile.Name}'.");
     }
 
@@ -207,6 +213,50 @@ public static class DisplayManager
                 want.Remove(tn.Value.devicePath);
             }
         }
+    }
+
+    static void ApplyScale(List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> layout)
+    {
+        var want = layout.Where(l => l.entry.Scale is > 0).ToDictionary(l => l.mon.DevicePath, l => l.entry.Scale!.Value, StringComparer.OrdinalIgnoreCase);
+        if (want.Count == 0) return;
+        var (paths, _) = Query(QDC_ONLY_ACTIVE_PATHS);
+        foreach (var p in paths)
+        {
+            var tn = TargetName(p.targetInfo.adapterId, p.targetInfo.id);
+            if (tn is null || !want.TryGetValue(tn.Value.devicePath, out var pct)) continue;
+            if (GetScale(p.sourceInfo.adapterId, p.sourceInfo.id) is not { } cur || cur.current == pct) continue;
+            bool ok = SetScale(p.sourceInfo.adapterId, p.sourceInfo.id, pct);
+            Log.Info($"Scale {HardwareIdFromPath(tn.Value.devicePath)}: {cur.current}% -> {pct}%{(ok ? "" : " (failed)")}");
+        }
+    }
+
+    /// <summary>Brightness and input over DDC/CI. A screen that was just turned on may need a moment before it answers.</summary>
+    static void ApplyMonitorControls(List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> layout)
+    {
+        var todo = layout.Where(l => l.entry.Brightness.HasValue || l.entry.Input.HasValue).ToList();
+        for (int attempt = 0; attempt < 4 && todo.Count > 0; attempt++)
+        {
+            if (attempt > 0) Thread.Sleep(1000);
+            var live = GetMonitors();
+            foreach (var l in todo.ToList())
+            {
+                var gdi = live.FirstOrDefault(m => m.Active && string.Equals(m.DevicePath, l.mon.DevicePath, StringComparison.OrdinalIgnoreCase))?.GdiName;
+                if (gdi is null) continue;
+                bool ok = true;
+                if (l.entry.Brightness is { } b)
+                {
+                    ok &= Ddc.SetBrightnessPercent(gdi, b);
+                    if (ok) Log.Info($"Brightness {l.mon.HardwareId}: {b}%");
+                }
+                if (ok && l.entry.Input is { } input)
+                {
+                    ok &= Ddc.Set(gdi, Ddc.InputSource, (uint)input);
+                    if (ok) Log.Info($"Input {l.mon.HardwareId}: {Ddc.InputName(input)}");
+                }
+                if (ok) todo.Remove(l);
+            }
+        }
+        foreach (var l in todo) Log.Warn($"{l.mon.DisplayName} didn't answer over DDC/CI; is DDC/CI turned on in its menu?");
     }
 
     static void FixRefreshRates(List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> layout)

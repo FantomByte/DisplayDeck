@@ -10,7 +10,8 @@ The interface follows the Windows 11 Fluent design: a Mica settings window with 
 - **Reliable switching.** Uses the Windows display configuration API (`SetDisplayConfig`) to apply the whole layout in one step: which monitors are on, their positions, resolution, refresh rate and the primary monitor. Monitors are matched by their EDID ID, not by `\\.\DISPLAYn` numbers, which change whenever a monitor is turned off.
 - **Profiles are captured, not written by hand.** Arrange your screens in Windows Settings, then click *Save current layout as new profile*.
 - **Global hotkeys** per profile, e.g. `Ctrl+Alt+Win+1`.
-- **Home Assistant** via MQTT discovery: a *Display profile* dropdown that shows the current profile, plus a button per profile.
+- **More than screens.** A profile can also set HDR, scaling, brightness and input per screen, the sound output, volume and microphone, and start or close programs.
+- **Home Assistant** via MQTT discovery: a *Display profile* dropdown that shows the current profile, a button per profile, and sensors for the screens that are on and the sound output.
 - **Command line** for Stream Deck, scripts, etc.
 
 <p align="center">
@@ -52,14 +53,19 @@ If you'd rather not trust a prebuilt exe, [build it yourself](#building) from th
 
 Expand a profile on the **Profiles** page to change, without making a new profile (or use **⋯ › Duplicate** to start a variation of one):
 
-- **HDR** per screen: turn it on, off, or leave it as it is.
+- **Per screen**, each set or left as it is:
+  - **HDR** on or off.
+  - **Scale**: the size of text and apps, as in Windows display settings (for example 300% on the TV from the couch and 100% at the desk).
+  - **Brightness** and **Input** over DDC/CI, the same channel the monitor's own buttons use. *Input* switches the monitor to another source, such as a console or a work laptop. DDC/CI must be turned on in the monitor's menu; most TVs don't support it.
 - **Sound output**: the playback device to switch to, for example the TV's HDMI audio for *TV only* and your speakers for the desk.
+- **Volume**: the volume of that output after switching, for example lower for TV speakers.
+- **Microphone**: the default recording device, for example your headset at the desk.
 - **Programs**: something to run when switching to the profile (for example `steam://open/bigpicture`) and something to run when switching away (`steam://close/bigpicture`). **Use Steam Big Picture** fills both in. Alternatively, have the app close the program it started.
 - **Switch automatically when a program starts**: list programs such as `moonlight.exe` or a game, and the app switches to the profile when one of them starts, and back to the previous profile when they all close (if you want). Only the start triggers a switch, so you can still switch away while the program runs.
 - **Ask to keep this layout**: after a switch from a hotkey, the tray or Settings, a countdown goes back to the previous layout (screens, sound and programs) unless you click *Keep changes*, so a layout you can't see never leaves you stuck. Turn it off for layouts you don't watch from the desk, such as the virtual display. **Settings › General** sets when it asks (never, local switches only, or always) and for how long.
 
 <p align="center">
-  <img src="docs/screenshots/profile-options.png" width="640" alt="An expanded profile with HDR, sound output, programs and automatic switching">
+  <img src="docs/screenshots/profile-options.png" width="640" alt="An expanded profile with per-screen HDR, scale, brightness and input, plus sound output, volume and microphone">
 </p>
 
 ## More settings
@@ -85,6 +91,8 @@ The app checks GitHub for a new release twice a day and shows a notification. **
 3. A device called **`<PC name> Displays`** appears with:
    - `select.<pc>_displays_display_profile`: choose a profile; shows the active one (or *unknown* for a layout that matches no profile)
    - `button.<pc>_displays_<profile>`: one per profile
+   - `sensor.<pc>_displays_screens_on`: how many screens are on, with their names in the `screens` attribute
+   - `sensor.<pc>_displays_sound_output`: the current sound output
 
 Use them on dashboards, in automations (`select.select_option` / `button.press`), or by voice.
 
@@ -97,6 +105,8 @@ MQTT topics (node ID defaults to the lowercase computer name):
 | `displayprofiles/<node>/set` | Send a profile name or id to switch |
 | `displayprofiles/<node>/state` | Current profile name (retained), `None` if no match |
 | `displayprofiles/<node>/availability` | `online` / `offline` |
+| `displayprofiles/<node>/screens` | Number of screens on (attributes in `.../screens/attributes`) |
+| `displayprofiles/<node>/sound_output` | Current sound output |
 
 ## Stream Deck
 
@@ -111,7 +121,7 @@ MQTT topics (node ID defaults to the lowercase computer name):
 SmartDisplayProfileSwitcher.exe                 start in the tray (or open Settings if already running)
 SmartDisplayProfileSwitcher.exe <profile>       switch by id or name (handled by the running app if there is one)
 SmartDisplayProfileSwitcher.exe --list          list profiles, * marks the active one
-SmartDisplayProfileSwitcher.exe --audio         list sound output devices
+SmartDisplayProfileSwitcher.exe --audio         list sound output devices and microphones
 SmartDisplayProfileSwitcher.exe --status        list monitors and their current state
 ```
 

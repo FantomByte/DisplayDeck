@@ -141,4 +141,36 @@ internal static class Ccd
         s.header.type = SET_ADVANCED_COLOR_STATE;
         return DisplayConfigSetDeviceInfo(ref s) == 0;
     }
+
+    // ---------- scaling ----------
+    // Undocumented device-info types that Settings › System › Display › Scale uses (types -3 and -4, on the source).
+    // Values are steps relative to the monitor's recommended scale; 100% is always the lowest step.
+
+    [StructLayout(LayoutKind.Sequential)] public struct DPI_GET { public HEADER header; public int minRel; public int curRel; public int maxRel; }
+    [StructLayout(LayoutKind.Sequential)] public struct DPI_SET { public HEADER header; public int scaleRel; }
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref DPI_GET req);
+    [DllImport("user32.dll")] static extern int DisplayConfigSetDeviceInfo(ref DPI_SET req);
+
+    public static readonly int[] ScaleSteps = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
+
+    /// <summary>Current, recommended and largest allowed scale in percent, or null if Windows doesn't say.</summary>
+    public static (int current, int recommended, int max)? GetScale(LUID adapter, uint sourceId)
+    {
+        var g = new DPI_GET { header = new HEADER { type = unchecked((uint)-3), size = (uint)Marshal.SizeOf<DPI_GET>(), adapterId = adapter, id = sourceId } };
+        if (DisplayConfigGetDeviceInfo(ref g) != 0) return null;
+        int rec = Math.Abs(g.minRel);
+        int Step(int i) => ScaleSteps[Math.Clamp(i, 0, ScaleSteps.Length - 1)];
+        return (Step(rec + g.curRel), Step(rec), Step(rec + g.maxRel));
+    }
+
+    public static bool SetScale(LUID adapter, uint sourceId, int percent)
+    {
+        var g = new DPI_GET { header = new HEADER { type = unchecked((uint)-3), size = (uint)Marshal.SizeOf<DPI_GET>(), adapterId = adapter, id = sourceId } };
+        if (DisplayConfigGetDeviceInfo(ref g) != 0) return false;
+        int target = Array.FindLastIndex(ScaleSteps, s => s <= percent);
+        if (target < 0) target = 0;
+        int rel = Math.Clamp(target - Math.Abs(g.minRel), g.minRel, g.maxRel);
+        var s = new DPI_SET { header = new HEADER { type = unchecked((uint)-4), size = (uint)Marshal.SizeOf<DPI_SET>(), adapterId = adapter, id = sourceId }, scaleRel = rel };
+        return DisplayConfigSetDeviceInfo(ref s) == 0;
+    }
 }

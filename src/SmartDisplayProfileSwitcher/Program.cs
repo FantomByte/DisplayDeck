@@ -98,7 +98,11 @@ internal static class Program
         }
         if (what == "--audio")
         {
+            Console.WriteLine("Sound output:");
             foreach (var d in Audio.AudioDevices.GetPlaybackDevices())
+                Console.WriteLine($"{(d.IsDefault ? "*" : " ")} {d.Name}" + (d.IsDefault && Audio.AudioDevices.GetVolume(d.Id) is { } v ? $"  ({v}%)" : ""));
+            Console.WriteLine("Microphones:");
+            foreach (var d in Audio.AudioDevices.GetRecordingDevices())
                 Console.WriteLine($"{(d.IsDefault ? "*" : " ")} {d.Name}");
             return 0;
         }
@@ -114,7 +118,9 @@ internal static class Program
         {
             foreach (var m in mons)
                 Console.WriteLine($"{(m.Active ? "on " : "off")} {m.HardwareId,-9} {m.FriendlyName,-16} " +
-                    (m.Active ? $"{m.Width}x{m.Height}@{m.RefreshHz}Hz at {m.X},{m.Y} {m.GdiName}" + (m.HdrSupported ? $" HDR {(m.HdrEnabled ? "on" : "off")}" : "") : ""));
+                    (m.Active ? $"{m.Width}x{m.Height}@{m.RefreshHz}Hz at {m.X},{m.Y} {m.GdiName}" + (m.HdrSupported ? $" HDR {(m.HdrEnabled ? "on" : "off")}" : "") +
+                    (m.Scale > 0 ? $" scale {m.Scale}% (recommended {m.ScaleRecommended}%, max {m.ScaleMax}%)" : "") +
+                    (m.GdiName is not null && Display.Ddc.GetBrightnessPercent(m.GdiName) is { } b ? $" brightness {b}%" : "") : ""));
         }
         return 0;
     }

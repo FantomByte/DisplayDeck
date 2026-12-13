@@ -188,10 +188,16 @@ public sealed class AppController
 
         var previous = _config.Profiles.FirstOrDefault(x => x.Id == CurrentProfileId);
         bool ask = ShouldConfirm(p, previous, source);
-        List<LayoutEntry>? beforeLayout = null; string? beforeAudio = null;
+        List<LayoutEntry>? beforeLayout = null; string? beforeAudio = null, beforeMic = null; int? beforeVolume = null;
         if (ask)
         {
-            try { beforeLayout = DisplayManager.CaptureCurrent(); beforeAudio = AudioDevices.GetDefault()?.Id; }
+            try
+            {
+                beforeLayout = DisplayManager.CaptureCurrent();
+                beforeAudio = AudioDevices.GetDefault()?.Id;
+                beforeVolume = beforeAudio is null ? null : AudioDevices.GetVolume(beforeAudio);
+                beforeMic = AudioDevices.GetRecordingDevices().FirstOrDefault(d => d.IsDefault)?.Id;
+            }
             catch (Exception ex) { Log.Warn("Couldn't capture the layout to revert to: " + ex.Message); ask = false; }
             if (ask) Log.Info($"If not confirmed, reverting to {beforeLayout?.Count} screen(s) and sound output {AudioDevices.GetPlaybackDevices().FirstOrDefault(d => d.Id == beforeAudio)?.Name ?? "unchanged"}.");
         }
@@ -207,6 +213,8 @@ public sealed class AppController
             {
                 Id = back.Id, Name = back.Name, Layout = beforeLayout,
                 AudioDeviceId = beforeAudio ?? back.AudioDeviceId, AudioDeviceName = beforeAudio is null ? back.AudioDeviceName : null,
+                Volume = p.Volume is null ? null : beforeVolume,
+                MicDeviceId = string.IsNullOrEmpty(p.MicDeviceId) ? null : beforeMic,
                 StartCommand = back.StartCommand,
             }, p);
             RefreshCurrent(force: true);
@@ -233,6 +241,17 @@ public sealed class AppController
                 var dev = await AudioDevices.SetDefaultWhenAvailableAsync(p.AudioDeviceId, p.AudioDeviceName, TimeSpan.FromSeconds(8));
                 if (dev is null) Notify("Sound output not found", $"{p.AudioDeviceName ?? "The selected device"} isn't connected, so the sound output wasn't changed.", Forms.ToolTipIcon.Warning);
                 else Log.Info($"Sound output: {dev.Name}");
+            }
+            if (p.Volume is { } vol)
+            {
+                var target = AudioDevices.GetDefault();
+                if (target is not null && AudioDevices.SetVolume(target.Id, vol)) Log.Info($"Volume of {target.Name}: {vol}%");
+            }
+            if (!string.IsNullOrEmpty(p.MicDeviceId))
+            {
+                var mic = await AudioDevices.SetDefaultWhenAvailableAsync(p.MicDeviceId, p.MicDeviceName, TimeSpan.FromSeconds(4), recording: true);
+                if (mic is null) Notify("Microphone not found", $"{p.MicDeviceName ?? "The selected microphone"} isn't connected, so the microphone wasn't changed.", Forms.ToolTipIcon.Warning);
+                else Log.Info($"Microphone: {mic.Name}");
             }
             if (changing)
             {
@@ -270,6 +289,7 @@ public sealed class AppController
             try { CheckFallback(DisplayManager.GetMonitors()); } catch (Exception ex) { Log.Warn("Fallback check: " + ex.Message); }
         }
         else { _noScreenSince = null; _fallbackTried = false; }
+        if (_bridge is not null && BridgeConnected) PublishStatus();
         if (_switching) return;   // look again next time, so a program that starts mid-switch isn't missed
 
         var watched = _config.Profiles.Where(p => p.AutoSwitchPrograms is { Count: > 0 }).ToList();
@@ -298,6 +318,22 @@ public sealed class AppController
                 return;
             }
         }
+    }
+
+    /// <summary>Screens that are on (named as in your profiles where you renamed them) and the sound output, for Home Assistant.</summary>
+    void PublishStatus()
+    {
+        try
+        {
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var mons = DisplayManager.GetMonitors();
+            foreach (var e in _config.Profiles.SelectMany(p => p.Layout))
+                if (DisplayManager.Resolve(e, mons) is { } m && !string.IsNullOrWhiteSpace(e.Name) && e.Name != m.FriendlyName) names.TryAdd(m.DevicePath, e.Name);
+            var screens = mons.Where(m => m.Active).OrderBy(m => m.X)
+                .Select(m => names.TryGetValue(m.DevicePath, out var n) ? n : string.IsNullOrWhiteSpace(m.FriendlyName) ? m.HardwareId : m.FriendlyName).ToList();
+            _ = _bridge?.PublishStatusAsync(screens, AudioDevices.GetDefault()?.Name);
+        }
+        catch (Exception ex) { Log.Warn("Status for Home Assistant: " + ex.Message); }
     }
 
     void CheckFallback(List<MonitorInfo> monitors)
@@ -475,6 +511,7 @@ public sealed class AppController
                 else if (line.StartsWith("expand ")) { var id = line[7..].Trim(); _ = ui.BeginInvoke(() => { OpenSettings(typeof(Pages.ProfilesPage)); Pages.ProfilesPage.Current?.Expand(id); }); }
                 else if (line == "flyout") _ = ui.BeginInvoke(ToggleFlyout);
                 else if (line is "keep-layout" or "revert-layout") { var keep = line == "keep-layout"; _ = ui.BeginInvoke(() => KeepLayoutWindow.Answer(keep)); }
+                else if (line.StartsWith("preview-keep-layout ")) { var name = line[20..].Trim(); _ = ui.BeginInvoke(() => _ = KeepLayoutWindow.AskAsync(name, _config.ConfirmSeconds)); }
                 else if (line.StartsWith("apply-local ")) { var id = line[12..].Trim(); _ = ui.BeginInvoke(() => _ = SwitchAsync(id, "tray")); }
                 else if (line.StartsWith("export ")) { var path = line[7..].Trim(); _ = ui.BeginInvoke(() => ProfileTransfer.Export(path, _config.Profiles)); }
                 else if (line.StartsWith("import-copies ")) { var path = line[14..].Trim(); _ = ui.BeginInvoke(() => { var r = default(ProfileTransfer.Result); Update(c => r = ProfileTransfer.Merge(c, ProfileTransfer.Read(path), replace: false)); Log.Info($"Imported: {r!.Added} added, {r.Replaced} replaced, {r.HotkeysDropped} hotkeys dropped."); }); }

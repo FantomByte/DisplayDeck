@@ -7,19 +7,24 @@ public sealed record AudioDevice(string Id, string Name, bool IsDefault);
 /// <summary>Lists playback devices and changes the Windows default output (Core Audio + the IPolicyConfig interface Windows' own sound settings use).</summary>
 public static class AudioDevices
 {
-    const int eRender = 0, eConsole = 0, eMultimedia = 1, eCommunications = 2, DEVICE_STATE_ACTIVE = 1, STGM_READ = 0;
+    const int eRender = 0, eCapture = 1, eConsole = 0, eMultimedia = 1, eCommunications = 2, DEVICE_STATE_ACTIVE = 1, STGM_READ = 0;
     static PROPERTYKEY PKEY_Device_FriendlyName = new() { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 };
 
     /// <summary>Playback devices that are currently connected and enabled.</summary>
-    public static List<AudioDevice> GetPlaybackDevices()
+    public static List<AudioDevice> GetPlaybackDevices() => GetDevices(eRender);
+
+    /// <summary>Microphones and other recording devices that are currently connected and enabled.</summary>
+    public static List<AudioDevice> GetRecordingDevices() => GetDevices(eCapture);
+
+    static List<AudioDevice> GetDevices(int flow)
     {
         var list = new List<AudioDevice>();
         var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
         try
         {
             string? defId = null;
-            if (en.GetDefaultAudioEndpoint(eRender, eMultimedia, out var def) == 0) { def.GetId(out defId); Marshal.ReleaseComObject(def); }
-            Check(en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, out var col));
+            if (en.GetDefaultAudioEndpoint(flow, eMultimedia, out var def) == 0) { def.GetId(out defId); Marshal.ReleaseComObject(def); }
+            Check(en.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, out var col));
             col.GetCount(out uint n);
             for (uint i = 0; i < n; i++)
             {
@@ -61,16 +66,55 @@ public static class AudioDevices
     }
 
     /// <summary>Waits for a device to appear (an HDMI device appears only after its display turns on), then makes it the default.</summary>
-    public static async Task<AudioDevice?> SetDefaultWhenAvailableAsync(string? id, string? name, TimeSpan timeout)
+    public static async Task<AudioDevice?> SetDefaultWhenAvailableAsync(string? id, string? name, TimeSpan timeout, bool recording = false)
     {
         var until = DateTime.UtcNow + timeout;
         while (true)
         {
-            var dev = Find(id, name);
+            var dev = Find(id, name, recording ? GetRecordingDevices() : GetPlaybackDevices());
             if (dev is not null) { if (!dev.IsDefault) SetDefault(dev.Id); return dev; }
             if (DateTime.UtcNow > until) return null;
             await Task.Delay(500);
         }
+    }
+
+    /// <summary>Volume of a playback device in percent, or null if it can't be read.</summary>
+    public static int? GetVolume(string id)
+    {
+        int? result = null;
+        WithVolume(id, v => { if (v.GetMasterVolumeLevelScalar(out var level) == 0) result = (int)Math.Round(level * 100); });
+        return result;
+    }
+
+    /// <summary>Sets a playback device's volume in percent and unmutes it (unless the volume is 0).</summary>
+    public static bool SetVolume(string id, int percent)
+    {
+        bool ok = false;
+        WithVolume(id, v =>
+        {
+            var ctx = Guid.Empty;
+            ok = v.SetMasterVolumeLevelScalar(Math.Clamp(percent, 0, 100) / 100f, ref ctx) == 0;
+            if (ok && percent > 0) v.SetMute(false, ref ctx);
+        });
+        return ok;
+    }
+
+    static void WithVolume(string id, Action<IAudioEndpointVolume> action)
+    {
+        var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+        try
+        {
+            if (en.GetDevice(id, out var dev) != 0) return;
+            try
+            {
+                var iid = typeof(IAudioEndpointVolume).GUID;
+                if (dev.Activate(ref iid, 23 /* CLSCTX_ALL */, IntPtr.Zero, out var o) != 0) return;
+                var vol = (IAudioEndpointVolume)o;
+                try { action(vol); } finally { Marshal.ReleaseComObject(vol); }
+            }
+            finally { Marshal.ReleaseComObject(dev); }
+        }
+        finally { Marshal.ReleaseComObject(en); }
     }
 
     static string? FriendlyName(IMMDevice dev)
@@ -131,6 +175,24 @@ public static class AudioDevices
         [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
         [PreserveSig] int SetValue(ref PROPERTYKEY key, ref PROPVARIANT value);
         [PreserveSig] int Commit();
+    }
+
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioEndpointVolume
+    {
+        [PreserveSig] int RegisterControlChangeNotify(IntPtr notify);
+        [PreserveSig] int UnregisterControlChangeNotify(IntPtr notify);
+        [PreserveSig] int GetChannelCount(out uint count);
+        [PreserveSig] int SetMasterVolumeLevel(float levelDb, ref Guid context);
+        [PreserveSig] int SetMasterVolumeLevelScalar(float level, ref Guid context);
+        [PreserveSig] int GetMasterVolumeLevel(out float levelDb);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float level);
+        [PreserveSig] int SetChannelVolumeLevel(uint channel, float levelDb, ref Guid context);
+        [PreserveSig] int SetChannelVolumeLevelScalar(uint channel, float level, ref Guid context);
+        [PreserveSig] int GetChannelVolumeLevel(uint channel, out float levelDb);
+        [PreserveSig] int GetChannelVolumeLevelScalar(uint channel, out float level);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
 
     /// <summary>Undocumented but stable since Windows 7; used by Windows' Sound settings and tools like EarTrumpet and SoundSwitch.</summary>
