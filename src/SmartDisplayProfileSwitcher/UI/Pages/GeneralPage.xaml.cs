@@ -35,6 +35,13 @@ public partial class GeneralPage : Page
         foreach (var p in App.Config.Profiles)
             FallbackBox.Items.Add(new System.Windows.Controls.ComboBoxItem { Content = p.Name, Tag = p.Id });
         FallbackBox.SelectedIndex = Math.Max(0, App.Config.Profiles.FindIndex(p => p.Id == App.Config.FallbackProfileId) + 1);
+        RescueText.Text = $"Press {App.Config.RescueHotkey} at any time to go back to this profile, without asking to keep it. If that doesn't work, every connected screen is turned on. Also in the tray menu.";
+        RescueBox.Items.Clear();
+        foreach (var p in App.Config.Profiles)
+            RescueBox.Items.Add(new System.Windows.Controls.ComboBoxItem { Content = p.Name, Tag = p.Id });
+        RescueBox.Items.Add(new System.Windows.Controls.ComboBoxItem { Content = "Every screen on", Tag = "*all" });
+        var rp = App.Config.RescueProfileId == "*all" ? null : App.Config.RescueProfile;
+        RescueBox.SelectedIndex = rp is null ? RescueBox.Items.Count - 1 : App.Config.Profiles.IndexOf(rp);
         LoadMonitors();
         SoundFollowSwitch.IsChecked = App.Config.SoundFollowsWindow;
         LoadSoundFollow();
@@ -54,7 +61,7 @@ public partial class GeneralPage : Page
             return;
         }
 
-        SoundFollowPanel.Children.Add(Row("Programs", "Their sound follows their window. Windows switches sound per program, so all of a browser's tabs and windows move together; use a second browser just for videos to move only those.",
+        SoundFollowPanel.Children.Add(Row("Programs", "Leave empty for every program, or list the ones whose sound should follow their window. Windows switches sound per program, so all of a browser's tabs and windows move together; use a second browser just for videos to move only those.",
             ProfilesPage.ProgramListBox(App.Config.SoundFollowsPrograms, list => { App.Update(c => c.SoundFollowsPrograms = list); LoadSoundFollow(); }), stacked: true));
 
         List<Audio.AudioDevice> devices;
@@ -126,6 +133,12 @@ public partial class GeneralPage : Page
         }
         grid.Children.Add(control);
         return grid;
+    }
+
+    void Rescue_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || RescueBox.SelectedItem is not System.Windows.Controls.ComboBoxItem { Tag: string id }) return;
+        if (id != App.Config.RescueProfileId) App.Update(c => c.RescueProfileId = id);
     }
 
     void RestoreWindows_Click(object sender, RoutedEventArgs e) => App.Update(c => c.RestoreWindows = RestoreWindowsSwitch.IsChecked == true);

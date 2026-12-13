@@ -60,6 +60,16 @@
             </StackPanel>
         </ui:CardExpander>
 
+        <ui:CardControl Icon="{ui:SymbolIcon ArrowReset24}" Margin="0,4,0,0">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Rescue shortcut" />
+                    <TextBlock x:Name="RescueText" Style="{StaticResource CardDescription}" TextWrapping="Wrap" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ComboBox x:Name="RescueBox" MinWidth="250" SelectionChanged="Rescue_SelectionChanged" />
+        </ui:CardControl>
+
         <ui:CardControl Icon="{ui:SymbolIcon WindowMultiple20}" Margin="0,4,0,0">
             <ui:CardControl.Header>
                 <StackPanel VerticalAlignment="Center">
@@ -89,7 +99,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Style="{StaticResource CardTitle}" Text="Sound follows the window" />
-                        <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="When a window of a program below is on a screen with its own sound device, such as the TV, that program's sound plays there. Everything else stays on the default output." />
+                        <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="When a program's window is on a screen with its own sound device, such as the TV, that program's sound plays there. Everything else stays on the default output." />
                     </StackPanel>
                     <ui:ToggleSwitch x:Name="SoundFollowSwitch" Grid.Column="1" Margin="16,0,8,0" Click="SoundFollow_Click" />
                 </Grid>

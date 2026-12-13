@@ -108,6 +108,17 @@ public sealed class AppConfig
     public bool RestoreWindows { get; set; } = true;
     /// <summary>Profile to switch to when no screen is on (e.g. the virtual display); null does nothing.</summary>
     public string? FallbackProfileId { get; set; }
+    /// <summary>Shortcut that always works, even if other hotkeys clash: back to the rescue profile without asking.</summary>
+    public string RescueHotkey { get; set; } = "Ctrl+Alt+Win+Home";
+    /// <summary>Profile the rescue shortcut switches to; null picks the profile called "Default", else the first one.</summary>
+    public string? RescueProfileId { get; set; }
+
+    /// <summary>The profile the rescue shortcut goes to.</summary>
+    public Profile? RescueProfile => RescueProfileId == "*all" ? null :
+        Profiles.FirstOrDefault(p => p.Id == RescueProfileId)
+        ?? Profiles.FirstOrDefault(p => string.Equals(p.Name, "Default", StringComparison.OrdinalIgnoreCase))
+        ?? Profiles.FirstOrDefault();
+
     /// <summary>Send a listed program's sound to the sound device of the screen its window is on.</summary>
     public bool SoundFollowsWindow { get; set; }
     /// <summary>Program names (without .exe) whose sound follows their window.</summary>

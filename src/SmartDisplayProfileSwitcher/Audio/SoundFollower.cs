@@ -24,6 +24,14 @@ public sealed class SoundFollower : IDisposable
     readonly Dictionary<string, (int pid, string? device)> _routed = new(StringComparer.OrdinalIgnoreCase);   // what Windows has now
     readonly Dictionary<string, (string? device, string? deviceName, string? screen, bool logged)> _want = new(StringComparer.OrdinalIgnoreCase);
     HashSet<string> _programs = new(StringComparer.OrdinalIgnoreCase);
+    bool _all, _announced;
+
+    /// <summary>Windows' own processes, never moved when every program is selected.</summary>
+    static readonly HashSet<string> Shell = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "explorer", "dwm", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp", "TextInputHost",
+        "LockApp", "SystemSettings", "ShellHost", "Widgets", "WidgetBoard", "csrss", "winlogon", "sihost", "taskhostw",
+    };
     Dictionary<string, ScreenSound> _screens = new(StringComparer.OrdinalIgnoreCase);
     readonly int _ownPid = Environment.ProcessId;
 
@@ -39,12 +47,15 @@ public sealed class SoundFollower : IDisposable
     public void Configure(AppConfig cfg)
     {
         var programs = new HashSet<string>(cfg.SoundFollowsPrograms ?? [], StringComparer.OrdinalIgnoreCase);
-        bool on = cfg.SoundFollowsWindow && programs.Count > 0 && cfg.ScreenSounds.Count > 0 && AppAudioRouting.Available;
+        bool all = programs.Count == 0;   // an empty list means every program
+        bool on = cfg.SoundFollowsWindow && cfg.ScreenSounds.Any(s => !string.IsNullOrEmpty(s.DeviceId)) && AppAudioRouting.Available;
 
         // Programs that are no longer listed go back to the default device.
-        foreach (var name in _routed.Keys.Concat(_want.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Where(n => !on || !programs.Contains(n)).ToList()) Reset(name);
+        foreach (var name in _routed.Keys.Concat(_want.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Where(n => !on || (!all && !programs.Contains(n))).ToList()) Reset(name);
 
+        bool changed = all != _all || !programs.SetEquals(_programs);
         _programs = programs;
+        _all = all;
         _screens = cfg.ScreenSounds.Where(s => !string.IsNullOrEmpty(s.DeviceId))
             .GroupBy(s => s.HardwareId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -56,7 +67,11 @@ public sealed class SoundFollower : IDisposable
                 var h = SetWinEventHook(ev, ev, IntPtr.Zero, _proc, 0, 0, WINEVENT_OUTOFCONTEXT);
                 if (h != IntPtr.Zero) _hooks.Add(h);
             }
-            Log.Info($"Sound follows the window: on for {string.Join(", ", _programs.Select(p => p + ".exe"))}.");
+        }
+        if (on && (changed || _hooks.Count > 0 && !_announced))
+        {
+            _announced = true;
+            Log.Info(_all ? "Sound follows the window: on for every program." : $"Sound follows the window: on for {string.Join(", ", _programs.Select(p => p + ".exe"))}.");
         }
         else if (!on && Running) Unhook();
 
@@ -101,7 +116,7 @@ public sealed class SoundFollower : IDisposable
             if (_names.Count > 500) _names.Clear();
             _names[pid] = name;
         }
-        return name.Length > 0 && _programs.Contains(name);
+        return name.Length > 0 && (_all ? !Shell.Contains(name) : _programs.Contains(name));
     }
 
     void Process()
@@ -131,6 +146,12 @@ public sealed class SoundFollower : IDisposable
     {
         var want = target?.DeviceId;
         if (_want.TryGetValue(name, out var w) && string.Equals(w.device, want, StringComparison.OrdinalIgnoreCase)) return;
+        if (want is null && !_routed.ContainsKey(name))
+        {
+            // Never moved by this app (or not yet applied): nothing to undo.
+            _want.Remove(name);
+            return;
+        }
         _want[name] = (want, target?.DeviceName, screen, false);
         TryApply(name);
     }
@@ -202,6 +223,7 @@ public sealed class SoundFollower : IDisposable
         _hooks.Clear();
         _pending.Clear();
         _debounce.Stop();
+        _announced = false;
         Log.Info("Sound follows the window: off.");
     }
 

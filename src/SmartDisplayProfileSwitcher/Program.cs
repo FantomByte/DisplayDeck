@@ -42,19 +42,26 @@ internal static class Program
 
         using var mutex = new Mutex(true, MutexName, out bool isFirst);
         bool tray = first.Equals("--tray", StringComparison.OrdinalIgnoreCase);
+        bool rescue = first.Equals("--rescue", StringComparison.OrdinalIgnoreCase);
 
         if (!isFirst)
         {
             // Hand the request to the running instance.
-            return SendToRunning(tray ? "show" : "apply " + first) ? 0 : 1;
+            return SendToRunning(tray ? "show" : rescue ? "rescue" : "apply " + first) ? 0 : 1;
         }
 
         if (!tray)
         {
             // Not running: switch once and exit.
             var cfg = AppConfig.Load();
-            var p = cfg.Find(first);
+            var p = rescue ? cfg.RescueProfile : cfg.Find(first);
+            if (rescue && p is null) return DisplayManager.ExtendAll() ? 0 : 1;
             if (p is null) { Log.Error($"CLI: unknown profile '{first}'"); return 2; }
+            if (rescue)
+            {
+                try { DisplayManager.ApplyAsync(p).GetAwaiter().GetResult(); return 0; }
+                catch (Exception ex) { Log.Error($"Rescue: {ex.Message}"); return DisplayManager.ExtendAll() ? 0 : 1; }
+            }
             try
             {
                 DisplayManager.ApplyAsync(p).GetAwaiter().GetResult();
@@ -93,7 +100,7 @@ internal static class Program
     {
         if (what is "--help" or "-h" or "/?")
         {
-            Console.WriteLine("SmartDisplayProfileSwitcher [--tray | <profile id or name> | --list | --status | --audio]");
+            Console.WriteLine("SmartDisplayProfileSwitcher [--tray | <profile id or name> | --rescue | --list | --status | --audio]");
             return 0;
         }
         if (what == "--audio")

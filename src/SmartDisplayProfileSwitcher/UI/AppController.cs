@@ -120,6 +120,12 @@ public sealed class AppController
         try { _sound.Configure(_config); } catch (Exception ex) { Log.Warn("Sound follows the window: " + ex.Message); }
         _hotkeys.UnregisterAll();
         var errors = new List<string>();
+        // The rescue shortcut goes first, so it works even if a profile uses the same keys.
+        if (!string.IsNullOrWhiteSpace(_config.RescueHotkey))
+        {
+            var err = _hotkeys.Register(_config.RescueHotkey, () => _ = RescueAsync("rescue shortcut"));
+            if (err is not null) { errors.Add($"Rescue shortcut: {err}"); Log.Warn("Rescue hotkey " + err); }
+        }
         foreach (var p in _config.Profiles.Where(p => !string.IsNullOrWhiteSpace(p.Hotkey)))
         {
             var id = p.Id;
@@ -175,7 +181,7 @@ public sealed class AppController
     static readonly HashSet<string> LocalSources = new(StringComparer.OrdinalIgnoreCase) { "hotkey", "tray", "settings" };
 
     bool ShouldConfirm(Profile target, Profile? previous, string source) =>
-        target.ConfirmLayout && previous?.Id != target.Id && _config.ConfirmMode switch
+        !source.StartsWith("rescue", StringComparison.Ordinal) && target.ConfirmLayout && previous?.Id != target.Id && _config.ConfirmMode switch
         {
             "Always" => true,
             "Local" => LocalSources.Contains(source),
@@ -279,6 +285,26 @@ public sealed class AppController
             return false;
         }
         finally { _switching = false; SwitchingToId = null; }
+    }
+
+    /// <summary>
+    /// Gets the screens back no matter what: the rescue profile without a keep-or-revert prompt, and if that
+    /// doesn't work (say a monitor is unplugged), every connected screen on.
+    /// </summary>
+    public async Task RescueAsync(string source)
+    {
+        Log.Info($"Rescue requested by {source}.");
+        KeepLayoutWindow.Answer(true);   // a pending keep-or-revert prompt would otherwise switch back
+        for (int i = 0; i < 60 && _switching; i++) await Task.Delay(500);
+        var p = _config.RescueProfile;
+        if (p is not null && !_switching)
+        {
+            await SwitchAsync(p.Id, source.StartsWith("rescue") ? source : "rescue " + source);
+            if (CurrentProfileId == p.Id) return;
+        }
+        await Task.Run(DisplayManager.ExtendAll);
+        RefreshCurrent(force: true);
+        Notify("Rescue", p is null ? "Turned on every screen." : $"Couldn't switch to {p.Name}, so every screen was turned on instead.", Forms.ToolTipIcon.Warning);
     }
 
     /// <summary>After a switch the TV's sound device may appear a few seconds after its screen; look at the windows again then.</summary>
@@ -488,6 +514,8 @@ public sealed class AppController
         var startup = new MenuItem { Header = "Start with Windows", IsCheckable = true, IsChecked = Startup.IsEnabled };
         startup.Click += (_, _) => { Startup.Set(startup.IsChecked); Changed?.Invoke(); };
         menu.Items.Add(startup);
+        var rescue = _config.RescueProfile;
+        menu.Items.Add(Item(rescue is null ? "Rescue: turn every screen on" : $"Rescue: back to {rescue.Name}", () => _ = RescueAsync("tray")));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Exit", () => Application.Current.Shutdown()));
         menu.Opened += (_, _) =>
@@ -528,6 +556,7 @@ public sealed class AppController
                 else if (line.StartsWith("expand ")) { var id = line[7..].Trim(); _ = ui.BeginInvoke(() => { OpenSettings(typeof(Pages.ProfilesPage)); Pages.ProfilesPage.Current?.Expand(id); }); }
                 else if (line == "flyout") _ = ui.BeginInvoke(ToggleFlyout);
                 else if (line is "keep-layout" or "revert-layout") { var keep = line == "keep-layout"; _ = ui.BeginInvoke(() => KeepLayoutWindow.Answer(keep)); }
+                else if (line == "rescue") _ = ui.BeginInvoke(() => _ = RescueAsync("command line"));
                 else if (line == "exit") _ = ui.BeginInvoke(() => Application.Current.Shutdown());
                 else if (line.StartsWith("preview-keep-layout ")) { var name = line[20..].Trim(); _ = ui.BeginInvoke(() => _ = KeepLayoutWindow.AskAsync(name, _config.ConfirmSeconds)); }
                 else if (line.StartsWith("apply-local ")) { var id = line[12..].Trim(); _ = ui.BeginInvoke(() => _ = SwitchAsync(id, "tray")); }

@@ -68,7 +68,7 @@ internal static class Ccd
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettingsEx(string? deviceName, IntPtr devMode, IntPtr hwnd, uint flags, IntPtr lParam);
 
     public const uint QDC_ALL_PATHS = 1, QDC_ONLY_ACTIVE_PATHS = 2;
-    public const uint SDC_APPLY = 0x80, SDC_USE_SUPPLIED = 0x20, SDC_SAVE = 0x200, SDC_ALLOW_CHANGES = 0x400;
+    public const uint SDC_TOPOLOGY_EXTEND = 0x4, SDC_APPLY = 0x80, SDC_USE_SUPPLIED = 0x20, SDC_SAVE = 0x200, SDC_ALLOW_CHANGES = 0x400;
     public const uint PATH_ACTIVE = 1, INVALID = 0xFFFFFFFF, MODE_SOURCE = 1, MODE_TARGET = 2;
     public const uint GET_SOURCE_NAME = 1, GET_TARGET_NAME = 2;
     public const int ENUM_CURRENT_SETTINGS = -1;

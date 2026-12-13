@@ -129,6 +129,14 @@ public static class DisplayManager
         Log.Info($"Applied profile '{profile.Name}'.");
     }
 
+    /// <summary>Last resort: turn every connected screen on, side by side, as Win+P › Extend does.</summary>
+    public static bool ExtendAll()
+    {
+        int rc = SetDisplayConfig(0, null, 0, null, SDC_APPLY | SDC_TOPOLOGY_EXTEND);
+        Log.Info($"Rescue: turned on every screen (rc {rc}).");
+        return rc == 0;
+    }
+
     static List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> Normalize(List<(LayoutEntry entry, MonitorInfo mon)> items)
     {
         var primary = items.FirstOrDefault(i => i.entry.Primary);
