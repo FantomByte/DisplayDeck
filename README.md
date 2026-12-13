@@ -16,7 +16,7 @@ A portable Windows tray app that switches your whole setup with one press: which
 | 🔊 **Sound with the screens** | Each profile can set the sound output, its volume and the microphone. *Sound follows the window* sends a program's sound to the speakers of the screen it's on. |
 | 📺 **TV on and off** | Turns the TV on before switching to a profile that uses it (Wake-on-LAN) and off, or just its screen, when switching to one that doesn't, and picks its input (LG webOS). |
 | 🗂️ **Workspaces** | Named sets of programs, each started if needed and put on its screen: maximized, half, third or exactly where you saved it. Open one with a hotkey, a key, or with a profile. |
-| 🎛️ **Stream Deck plugin** | Keys that light up for the active profile, plus Rescue, Sound follows, Open workspace and TV power. **Stream Deck+ dials** control each sound output's volume separately: turn for volume, push to mute. |
+| 🎛️ **Stream Deck plugin** | Keys that light up for the active profile, plus Rescue, Sound follows, Open workspace and TV power. **Stream Deck+ dials** control the volume of each sound output, or of a single app (as in the volume mixer), separately: turn for volume, push to mute. |
 | 🏠 **Home Assistant** | MQTT discovery: profile picker, buttons, the same controls as the Stream Deck (TV switch, workspace buttons, a volume slider and mute per output), sensors and switch events for automations. |
 | ⌨️ **Hotkeys and automation** | A global hotkey per profile and workspace, switching when a game or streaming app starts, a fallback when no screen is on, and a command line for scripts. |
 | 🛟 **Hard to get stuck** | "Keep this layout?" countdown that reverts automatically, and a rescue shortcut that always brings your screens back. |
@@ -185,7 +185,7 @@ MQTT topics (node ID defaults to the lowercase computer name):
 - **Rescue**: the same as the rescue shortcut.
 - **Open workspace**: opens a workspace's programs on their screens.
 - **TV power**: turns the TV on, off, or the other way round; lit while the TV is on.
-- **Volume**, for **Stream Deck+** dials (also works on keys): pick a sound output for each dial. Turn to change its volume; push the dial or tap the touch strip to mute. Each dial controls its own device, whichever is the Windows default, so speakers, headset and TV volume can sit side by side. On a key, pressing mutes.
+- **Volume**, for **Stream Deck+** dials (also works on keys): pick a sound output, or an app from the volume mixer, for each dial. Turn to change its volume; push the dial or tap the touch strip to mute. Each dial controls its own target, so speakers, headset, TV and, say, a game or Discord can sit side by side. Apps appear in the list while they're playing sound. On a key, pressing mutes.
 
 The plugin talks to the app over `127.0.0.1` only, with a secret key that is written into the plugin when you install it. After moving `config.json` to another PC, click **Reinstall plugin**. If port `47821` is taken by another program, change `streamDeckPort` in `config.json`, restart the app and reinstall the plugin.
 

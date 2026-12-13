@@ -78,6 +78,7 @@
           profiles: state ? state.profiles : null,
           workspaces: state ? state.workspaces || [] : null,
           outputs: state ? state.outputs || [] : null,
+          apps: state ? state.apps || [] : null,
           tv: state ? state.tv : null,
         } });
         break;
@@ -91,6 +92,7 @@
     if (!state || !state.outputs) return null;
     const key = s.device || "default";
     if (key === "default") return state.outputs.find(o => o.isDefault) || null;
+    if (key.startsWith("app:")) return (state.apps || []).find(a => a.key === key) || null;
     return state.outputs.find(o => o.key === key) || null;
   }
 
@@ -177,6 +179,7 @@
   // "LG TV SSCR2 (NVIDIA High Definition Audio)" → "LG TV SSCR2". When several start the same way
   // ("Speakers (3- Klipsch R-40PM)", "Speakers (Steam …)"), use what's in brackets: "Klipsch R-40PM".
   function shortName(o) {
+    if (o.key && o.key.startsWith("app:")) return o.name;   // app names are already short
     const base = o.name.split(" (")[0];
     if (state.outputs.filter(x => x.name.split(" (")[0] === base).length < 2) return base;
     const m = o.name.match(/\((?:\d+-\s*)?(.+)\)\s*$/);

@@ -31,7 +31,7 @@
     </select>
   </div>
   <div class="row hidden" id="deviceRow">
-    <label for="device">Sound output</label>
+    <label for="device">Sound output or app</label>
     <select id="device"><option value="default">Loading…</option></select>
   </div>
   <div class="row hidden" id="stepRow">
@@ -62,7 +62,7 @@
     soundfollow: "Turns Sound follows the window on or off. The key lights up while it is on. Choose which screen gets which sound device in the app (Settings › General).",
     workspace: "Opens the programs of this workspace and puts each on its screen. Create workspaces in the app (Settings › Workspaces).",
     tv: "The key lights up while the TV is on. Set up the TV in the app (Settings › TV).",
-    volume: "On a Stream Deck+ dial: turn to change the volume, push or tap the screen to mute. On a key: press to mute. Each dial controls its own sound output, so you can set several devices side by side.",
+    volume: "On a Stream Deck+ dial: turn to change the volume, push or tap the screen to mute. On a key: press to mute. Each dial controls its own sound output or app, so you can set, say, speakers, headphones and a game side by side. Apps appear while they're playing sound.",
   };
   const labels = {
     switch: "Show the profile name on the key", rescue: "Show Rescue on the key", soundfollow: "Show on or off on the key",
@@ -120,11 +120,22 @@
     const dev = $("device");
     dev.innerHTML = "";
     dev.add(new Option("Default output (follows Windows)", "default"));
-    for (const o of d.outputs) dev.add(new Option(o.name, o.key));
-    if (settings.device && settings.device !== "default" && !d.outputs.some(o => o.key === settings.device))
-      dev.add(new Option((settings.deviceName || "Saved device") + " (not connected)", settings.device));
+    const apps = d.apps || [];
+    const outGroup = document.createElement("optgroup");
+    outGroup.label = "Sound outputs";
+    for (const o of d.outputs) outGroup.add(new Option(o.name, o.key));
+    dev.add(outGroup);
+    if (apps.length) {
+      const appGroup = document.createElement("optgroup");
+      appGroup.label = "Apps (volume mixer)";
+      for (const a of apps) appGroup.add(new Option(a.name, a.key));
+      dev.add(appGroup);
+    }
+    const known = d.outputs.concat(apps);
+    if (settings.device && settings.device !== "default" && !known.some(o => o.key === settings.device))
+      dev.add(new Option((settings.deviceName || "Saved device") + (settings.device.startsWith("app:") ? " (not playing)" : " (not connected)"), settings.device));
     dev.value = settings.device || "default";
-    dev._outputs = d.outputs;
+    dev._outputs = known;
 
     if (kind() === "tv" && !d.tv) $("note").innerHTML = '<span class="warn">No TV is set up. Set it up in the app (Settings › TV).</span>';
   }

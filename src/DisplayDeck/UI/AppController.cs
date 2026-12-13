@@ -150,6 +150,7 @@ public sealed class AppController
             workspaces = _config.Workspaces.Select(w => new { id = w.Id, name = w.Name }),
             tv = TvConfigured ? new { name = _config.Tv!.Name, on = TvIsOn } : null,
             outputs = Outputs.Select(o => new { key = o.Key, id = o.Id, name = o.Name, volume = o.Volume, muted = o.Muted, isDefault = o.IsDefault }),
+            apps = Apps.Select(a => new { key = a.Key, id = a.Key, name = a.Name, volume = a.Volume, muted = a.Muted }),
         });
         _api.Publish(json);
     }
@@ -185,21 +186,39 @@ public sealed class AppController
     string _outputsKey = "";
     public IReadOnlyList<OutputState> Outputs => _outputs;
 
-    /// <summary>Reads every output's volume again and tells Stream Deck and Home Assistant if anything changed.</summary>
+    List<AppAudioState> _apps = [];
+    string _appsKey = "";
+    public IReadOnlyList<AppAudioState> Apps => _apps;
+
+    static bool IsApp(string? device) => device?.StartsWith("app:", StringComparison.Ordinal) == true;
+
+    /// <summary>Reads every output's and app's volume again and tells Stream Deck and Home Assistant if anything changed.</summary>
     void RefreshOutputs()
     {
         List<OutputState> now;
         try { now = AudioDevices.GetOutputs(); } catch (Exception ex) { Log.Warn("Sound outputs: " + ex.Message); return; }
         var key = string.Join("|", now.Select(o => $"{o.Id}:{o.Name}:{o.Volume}:{o.Muted}:{o.IsDefault}"));
-        if (key == _outputsKey) return;
+        List<AppAudioState> apps;
+        try { apps = AppAudioSessions.GetApps(); } catch (Exception ex) { Log.Warn("Per-app volume: " + ex.Message); apps = _apps.ToList(); }
+        var appsKey = string.Join("|", apps.Select(a => $"{a.Key}:{a.Name}:{a.Volume}:{a.Muted}"));
+        if (key == _outputsKey && appsKey == _appsKey) return;
         bool listChanged = string.Join("|", now.Select(o => o.Id + o.Name)) != string.Join("|", _outputs.Select(o => o.Id + o.Name));
         _outputs = now; _outputsKey = key;
+        _apps = apps; _appsKey = appsKey;
         PublishApiState();
         if (_bridge is not null) { if (listChanged) _ = _bridge.AnnounceAsync(); else _ = _bridge.PublishExtrasAsync(); }
     }
 
     public void ChangeVolume(string? device, string? set, string? delta)
     {
+        if (IsApp(device))
+        {
+            if (int.TryParse(set, out var vp)) AppAudioSessions.SetVolume(device!, vp);
+            else if (int.TryParse(delta, out var dp)) AppAudioSessions.ChangeVolume(device!, dp);
+            else { RefreshOutputs(); return; }
+            RefreshOutputs();
+            return;
+        }
         var id = AudioDevices.Resolve(device);
         if (id is null) { Log.Warn($"Volume: no sound output '{device}'."); return; }
         if (int.TryParse(set, out var v)) AudioDevices.SetVolume(id, v);
@@ -209,6 +228,12 @@ public sealed class AppController
 
     public void SetMute(string? device, bool? mute)
     {
+        if (IsApp(device))
+        {
+            AppAudioSessions.SetMute(device!, mute);
+            RefreshOutputs();
+            return;
+        }
         var id = AudioDevices.Resolve(device);
         if (id is null) { Log.Warn($"Mute: no sound output '{device}'."); return; }
         AudioDevices.SetMute(id, mute);

@@ -15,8 +15,8 @@ namespace DisplayDeck.Integrations;
 ///   POST /sound-follow?on=true|false|toggle   turn Sound follows the window on or off
 ///   POST /workspace?id=&lt;workspace&gt;   open a workspace
 ///   POST /tv?on=true|false|toggle   turn the TV on or off
-///   POST /volume?device=&lt;id|key|default&gt;&amp;set=50 or &amp;delta=-2   change a sound output's volume
-///   POST /mute?device=&lt;id|key|default&gt;&amp;on=true|false|toggle   mute a sound output
+///   POST /volume?device=&lt;id|key|default|app:name&gt;&amp;set=50 or &amp;delta=-2   change a sound output's or app's volume
+///   POST /mute?device=&lt;id|key|default|app:name&gt;&amp;on=true|false|toggle   mute a sound output or app
 /// </summary>
 public sealed class LocalApi : IDisposable
 {
