@@ -86,4 +86,10 @@ This produces a self-contained single `SmartDisplayProfileSwitcher.exe` in `publ
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE). You are free to use, change and share this software for any noncommercial purpose, such as personal use, hobby projects, study, or use by charities, schools and public bodies. You may not sell it or use it for commercial purposes. For commercial use, contact [FantomByte](https://github.com/FantomByte). The bundled libraries (WPF UI, MQTTnet, .NET) are MIT-licensed; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Copyright (C) 2026 FantomByte
+
+This program is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License v3.0](LICENSE).
+
+In short: you can use, change and share it, and even sell it, but anyone who distributes it or a modified version must release the full source code under the same license. It comes with no warranty.
+
+The bundled libraries (WPF UI, MQTTnet, .NET) are MIT-licensed; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
