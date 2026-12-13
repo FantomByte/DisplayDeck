@@ -12,7 +12,8 @@
     ExtendsContentIntoTitleBar="True"
     WindowBackdropType="Mica"
     WindowCornerPreference="Round"
-    WindowStartupLocation="Manual">
+    WindowStartupLocation="Manual"
+    Icon="pack://application:,,,/Assets/app.ico">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />

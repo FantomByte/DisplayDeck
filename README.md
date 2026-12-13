@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" align="right" alt="">
+
 # Smart Display Profile Switcher
 
 A small portable Windows tray app that switches between sets of monitors: all screens, just the TV, the main three, everything except one, or a virtual display only (headless). Each profile can have a global hotkey, and the profiles show up in **Home Assistant** over MQTT so you can switch remotely.
@@ -31,7 +33,7 @@ To change a profile later, arrange the screens and use **Update from current lay
 
 ## Profile options
 
-Expand a profile on the **Profiles** page to change, without making a new profile:
+Expand a profile on the **Profiles** page to change, without making a new profile (or use **⋯ › Duplicate** to start a variation of one):
 
 - **HDR** per screen: turn it on, off, or leave it as it is.
 - **Sound output**: the playback device to switch to, for example the TV's HDMI audio for *TV only* and your speakers for the desk.

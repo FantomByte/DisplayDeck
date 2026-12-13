@@ -14,6 +14,7 @@
     <Product>Smart Display Profile Switcher</Product>
     <Version>0.3.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <StartupObject>SmartDisplayProfileSwitcher.Program</StartupObject>
   </PropertyGroup>
@@ -23,6 +24,10 @@
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
   </ItemGroup>
 
   <!-- Portable single-file build: dotnet publish -c Release -r win-x64 -->

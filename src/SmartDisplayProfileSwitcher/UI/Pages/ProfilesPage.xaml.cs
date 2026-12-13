@@ -289,6 +289,7 @@ public partial class ProfilesPage : Page
             return m;
         }
         Item("Rename", SymbolRegular.Rename24, () => RenameAsync(p));
+        Item("Duplicate", SymbolRegular.Copy24, () => DuplicateAsync(p));
         Item(string.IsNullOrEmpty(p.Hotkey) ? "Add hotkey" : "Change hotkey", SymbolRegular.Keyboard24, () => HotkeyAsync(p));
         Item("Update from current layout", SymbolRegular.ArrowSync24, () => UpdateFromCurrentAsync(p));
         menu.Items.Add(new Separator());
@@ -319,6 +320,25 @@ public partial class ProfilesPage : Page
         var name = await Dialogs.AskTextAsync("Rename profile", "Profile name", p.Name, "Rename");
         if (name is null || name == p.Name) return;
         App.Update(c => c.Find(p.Id)!.Name = name);   // id stays, so Home Assistant entity IDs don't change
+    }
+
+    async Task DuplicateAsync(Profile p)
+    {
+        var name = await Dialogs.AskTextAsync("Duplicate profile", "Name for the copy", p.Name + " (copy)", "Duplicate");
+        if (name is null) return;
+        string? newId = null;
+        App.Update(c =>
+        {
+            var i = c.Profiles.FindIndex(x => x.Id == p.Id);
+            if (i < 0) return;
+            // Deep copy through JSON so the layout entries aren't shared with the original.
+            var copy = System.Text.Json.JsonSerializer.Deserialize<Profile>(System.Text.Json.JsonSerializer.Serialize(c.Profiles[i]))!;
+            copy.Id = newId = c.UniqueId(name);
+            copy.Name = name;
+            copy.Hotkey = null;   // hotkeys must stay unique; add one from the menu
+            c.Profiles.Insert(i + 1, copy);
+        });
+        if (newId is not null) Expand(newId);
     }
 
     async Task HotkeyAsync(Profile p)
