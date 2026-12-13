@@ -50,11 +50,13 @@ internal static class Program
             catch (Exception ex) { Log.Error($"CLI: {ex.Message}"); return 1; }
         }
 
-        ApplicationConfiguration.Initialize();
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        Application.ThreadException += (_, e) => Log.Error("UI: " + e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("Fatal: " + e.ExceptionObject);
-        Application.Run(new TrayApp());
+        var app = new App();
+        app.InitializeComponent();
+        app.DispatcherUnhandledException += (_, e) => { Log.Error("UI: " + e.Exception); e.Handled = true; };
+        app.Startup += (_, _) => AppController.Start();
+        app.Exit += (_, _) => AppController.Instance?.Shutdown();
+        app.Run();
         return 0;
     }
 

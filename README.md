@@ -2,6 +2,8 @@
 
 A small portable Windows tray app that switches between sets of monitors: all screens, just the TV, the main three, everything except one, or a virtual display only (headless). Each profile can have a global hotkey, and the profiles show up in **Home Assistant** over MQTT so you can switch remotely.
 
+The interface follows the Windows 11 Fluent design: a Mica settings window with a navigation pane and Settings-style cards, a tray flyout for one-click switching, and automatic light/dark theme.
+
 - **One exe, no installer.** Settings live in `config.json` next to the exe.
 - **Reliable switching.** Uses the Windows display configuration API (`SetDisplayConfig`) to apply the whole layout in one step: which monitors are on, their positions, resolution, refresh rate and the primary monitor. Monitors are matched by their EDID ID, not by `\\.\DISPLAYn` numbers, which change whenever a monitor is turned off.
 - **Profiles are captured, not written by hand.** Arrange your screens in Windows Settings, then click *Save current layout as new profile*.
@@ -19,9 +21,9 @@ A small portable Windows tray app that switches between sets of monitors: all sc
 
 1. Download `SmartDisplayProfileSwitcher-win-x64.zip` from [Releases](../../releases), unzip it to a folder you can write to (e.g. `C:\Tools\SmartDisplayProfileSwitcher`), and run the exe.
 2. On first run it saves your current layout as a profile called *Current layout* and opens Settings.
-3. For each setup you want: arrange the screens in **Windows Settings › System › Display** (turn monitors on/off, drag them into place, pick the main display, set the refresh rate), then right-click the tray icon › **Save current layout as new profile…**
-4. In **Settings › Profiles**, give each profile a hotkey with **Set hotkey…**
-5. Tick **Start with Windows** in the tray menu or on the General tab.
+3. For each setup you want: arrange the screens in **Windows Settings › System › Display** (turn monitors on/off, drag them into place, pick the main display, set the refresh rate), then click the tray icon › **Save current layout** (or **Profiles › Save layout** in Settings)
+4. In **Settings › Profiles**, open a profile's **…** menu › **Add hotkey** and press the key combination
+5. Turn on **Start with Windows** in the tray's right-click menu or in **Settings › General**.
 
 To change a profile later, arrange the screens and use **Update from current layout**.
 
@@ -30,7 +32,7 @@ To change a profile later, arrange the screens and use **Update from current lay
 ## Home Assistant
 
 1. In Home Assistant, create a user for the app (Settings › People › Users). With the Mosquitto broker app, Home Assistant users work as MQTT logins.
-2. In the app: **Settings › Home Assistant**, tick *Connect…*, enter the broker host (your Home Assistant IP), port `1883`, the username and password, then **Save**.
+2. In the app: **Settings › Home Assistant**, turn on *Connect to Home Assistant*, enter the broker host (your Home Assistant IP), port `1883`, the username and password, then **Save and connect**.
 3. A device called **`<PC name> Displays`** appears with:
    - `select.<pc>_displays_display_profile`: choose a profile; shows the active one (or *unknown* for a layout that matches no profile)
    - `button.<pc>_displays_<profile>`: one per profile

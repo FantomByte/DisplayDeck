@@ -1,57 +1,123 @@
 using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using SmartDisplayProfileSwitcher.Hotkeys;
+using Wpf.Ui.Controls;
+using TextBlock = System.Windows.Controls.TextBlock;
+using TextBox = Wpf.Ui.Controls.TextBox;
 
 namespace SmartDisplayProfileSwitcher.UI;
 
-internal static class InputDialog
+/// <summary>Fluent content dialogs hosted in the Settings window.</summary>
+internal static class Dialogs
 {
-    public static string? Show(IWin32Window? owner, string title, string prompt, string value)
+    static ContentDialog New(string title, object content, string primary, string close = "Cancel") => new(SettingsWindow.Current!.Dialogs)
     {
-        using var f = new Form
-        {
-            Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
-            MinimizeBox = false, MaximizeBox = false, ClientSize = new Size(380, 120), Font = SystemFonts.MessageBoxFont, TopMost = owner is null,
-        };
-        var lbl = new Label { Text = prompt, Left = 12, Top = 12, AutoSize = true };
-        var box = new TextBox { Left = 12, Top = 36, Width = 356, Text = value };
-        var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Left = 212, Top = 80, Width = 75 };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 293, Top = 80, Width = 75 };
-        f.Controls.AddRange([lbl, box, ok, cancel]);
-        f.AcceptButton = ok; f.CancelButton = cancel;
-        return (owner is null ? f.ShowDialog() : f.ShowDialog(owner)) == DialogResult.OK ? box.Text.Trim() : null;
-    }
-}
+        Title = title,
+        Content = content,
+        PrimaryButtonText = primary,
+        CloseButtonText = close,
+        DefaultButton = ContentDialogButton.Primary,
+        DialogMaxWidth = 520,
+    };
 
-/// <summary>Press the combination you want; Backspace clears it.</summary>
-internal sealed class HotkeyDialog : Form
-{
+    public static async Task<string?> AskTextAsync(string title, string label, string initial, string primary)
+    {
+        var box = new TextBox { Text = initial, PlaceholderText = label, MinWidth = 380 };
+        var panel = new StackPanel();
+        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 8), Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+        panel.Children.Add(box);
+        var d = New(title, panel, primary);
+        d.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) d.Hide(ContentDialogResult.Primary); };
+        var r = await d.ShowAsync();
+        return r == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(box.Text) ? box.Text.Trim() : null;
+    }
+
+    public static async Task<bool> ConfirmAsync(string title, string message, string primary, bool destructive = false)
+    {
+        var d = New(title, new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, primary);
+        if (destructive) d.PrimaryButtonAppearance = ControlAppearance.Danger;
+        return await d.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    public static Task AlertAsync(string title, string message)
+    {
+        var d = New(title, new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, "OK", "");
+        d.CloseButtonText = "";
+        return d.ShowAsync();
+    }
+
     [DllImport("user32.dll")] static extern short GetKeyState(int vk);
     static bool WinDown => (GetKeyState(0x5B) & 0x8000) != 0 || (GetKeyState(0x5C) & 0x8000) != 0;
 
-    readonly TextBox _box;
-    public string? Hotkey { get; private set; }
-
-    public HotkeyDialog(string? current)
+    /// <summary>Returns (true, combo) on Save, (true, null) on Remove, (false, _) on Cancel.</summary>
+    public static async Task<(bool ok, string? hotkey)> CaptureHotkeyAsync(string profileName, string? current)
     {
-        Text = "Set hotkey"; FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.CenterParent;
-        MinimizeBox = false; MaximizeBox = false; ClientSize = new Size(380, 140); Font = SystemFonts.MessageBoxFont; KeyPreview = true;
-        Hotkey = current;
-        var lbl = new Label { Text = "Press the key combination (e.g. Ctrl+Alt+Win+1).\nBackspace clears it.", Left = 12, Top = 12, AutoSize = true };
-        _box = new TextBox { Left = 12, Top = 54, Width = 356, ReadOnly = true, Text = current ?? "(none)", TabStop = false };
-        var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Left = 212, Top = 100, Width = 75 };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Left = 293, Top = 100, Width = 75 };
-        Controls.AddRange([lbl, _box, ok, cancel]);
-        CancelButton = cancel;
+        string? value = current;
+        var keys = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 16), MinHeight = 44 };
+        void Render()
+        {
+            keys.Children.Clear();
+            if (string.IsNullOrEmpty(value))
+            {
+                keys.Children.Add(new TextBlock { Text = "Press a key combination", FontSize = 16, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)Application.Current.Resources["TextFillColorTertiaryBrush"] });
+                return;
+            }
+            foreach (var part in value.Split('+'))
+                keys.Children.Add(KeyCap(part));
+        }
+        Render();
+
+        var panel = new StackPanel();
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"Press the keys you want to use to switch to \"{profileName}\". Use at least one of Ctrl, Alt, Shift or Win, plus another key.",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        });
+        panel.Children.Add(new Border
+        {
+            Child = keys,
+            CornerRadius = new CornerRadius(8),
+            Background = (Brush)Application.Current.Resources["ControlFillColorDefaultBrush"],
+            BorderBrush = (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"],
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 16, 0, 0),
+        });
+
+        var d = New("Set hotkey", panel, "Save");
+        d.SecondaryButtonText = "Remove hotkey";
+        d.PreviewKeyDown += (s, e) =>
+        {
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None) return;      // let Esc cancel
+            if (key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None) return;       // let Enter save
+            e.Handled = true;
+            var text = HotkeyManager.Format(key, Keyboard.Modifiers, WinDown);
+            if (text is not null && HotkeyManager.TryParse(text, out _, out _, out _)) { value = text; Render(); }
+        };
+        var r = await d.ShowAsync();
+        return r switch
+        {
+            ContentDialogResult.Primary => (true, value),
+            ContentDialogResult.Secondary => (true, null),
+            _ => (false, null),
+        };
     }
 
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    /// <summary>A small keyboard-key chip, as used in Windows for shortcuts.</summary>
+    public static Border KeyCap(string text, double fontSize = 14) => new()
     {
-        var key = keyData & Keys.KeyCode;
-        if (key == Keys.Escape && (keyData & Keys.Modifiers) == 0) return base.ProcessCmdKey(ref msg, keyData);
-        if (key == Keys.Back && (keyData & Keys.Modifiers) == 0) { Hotkey = null; _box.Text = "(none)"; return true; }
-        if (key == Keys.Enter && (keyData & Keys.Modifiers) == 0) { DialogResult = DialogResult.OK; return true; }
-        var text = HotkeyManager.Format(keyData, WinDown);
-        if (text is not null && HotkeyManager.TryParse(text, out _, out _, out _)) { Hotkey = text; _box.Text = text; }
-        return true;
-    }
+        Child = new TextBlock { Text = text, FontSize = fontSize, FontWeight = FontWeights.SemiBold, Foreground = (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] },
+        Padding = new Thickness(fontSize * 0.7, fontSize * 0.3, fontSize * 0.7, fontSize * 0.3),
+        Margin = new Thickness(3),
+        CornerRadius = new CornerRadius(4),
+        Background = (Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"],
+        BorderBrush = (Brush)Application.Current.Resources["ControlStrongStrokeColorDefaultBrush"],
+        BorderThickness = new Thickness(1, 1, 1, 2),
+        VerticalAlignment = VerticalAlignment.Center,
+    };
 }

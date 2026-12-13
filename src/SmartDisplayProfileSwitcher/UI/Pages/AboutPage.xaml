@@ -1,0 +1,40 @@
+<Page
+    x:Class="SmartDisplayProfileSwitcher.UI.Pages.AboutPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="About">
+    <StackPanel Style="{StaticResource PageRoot}">
+        <TextBlock Style="{StaticResource PageHeader}" Text="About" />
+
+        <ui:CardControl Icon="{ui:SymbolIcon Desktop24}">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Smart Display Profile Switcher" FontWeight="SemiBold" />
+                    <TextBlock Style="{StaticResource CardDescription}" Text="Switch between sets of monitors with a hotkey, from the notification area or from Home Assistant." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <TextBlock x:Name="VersionText" Style="{StaticResource CardDescription}" VerticalAlignment="Center" />
+        </ui:CardControl>
+
+        <ui:CardAction Icon="{ui:SymbolIcon Link24}" Margin="0,4,0,0" Click="Repo_Click">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Style="{StaticResource CardTitle}" Text="Source code and releases" />
+                <TextBlock Style="{StaticResource CardDescription}" Text="github.com/FantomByte/Smart-Display-Profile-Switcher" />
+            </StackPanel>
+        </ui:CardAction>
+
+        <TextBlock Style="{StaticResource SectionHeader}" Text="Command line" />
+        <ui:CardControl Icon="{ui:SymbolIcon Code24}">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Use from scripts, Stream Deck or shortcuts" />
+                    <TextBlock Style="{StaticResource CardDescription}" FontFamily="Cascadia Mono, Consolas" Margin="0,6,0,0"
+                               Text="SmartDisplayProfileSwitcher.exe &lt;profile&gt;   switch by id or name&#x0a;SmartDisplayProfileSwitcher.exe --list      list profiles&#x0a;SmartDisplayProfileSwitcher.exe --status    list monitors" />
+                </StackPanel>
+            </ui:CardControl.Header>
+        </ui:CardControl>
+
+        <TextBlock Style="{StaticResource CardDescription}" Margin="2,20,0,0" Text="Built with .NET, WPF and the WPF UI Fluent controls." />
+    </StackPanel>
+</Page>
