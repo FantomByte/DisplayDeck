@@ -12,7 +12,7 @@ A portable Windows tray app that switches your whole setup with one press: which
 |---|---|
 | 🖥️ **Display profiles** | Save any arrangement of screens (all monitors, just the TV, a virtual display for headless streaming) and switch in one step. Resolution, refresh rate, position, main display, HDR, scaling, brightness and input per screen. |
 | 🔊 **Sound with the screens** | Each profile can set the sound output, its volume and the microphone. *Sound follows the window* sends a program's sound to the speakers of the screen it's on. |
-| 📺 **TV on and off** | Turns the TV on before switching to a profile that uses it (Wake-on-LAN) and off when switching to one that doesn't (LG webOS). |
+| 📺 **TV on and off** | Turns the TV on before switching to a profile that uses it (Wake-on-LAN) and off, or just its screen, when switching to one that doesn't (LG webOS). |
 | 🗂️ **Workspaces** | Named sets of programs, each started if needed and put on its screen: maximized, half, third or exactly where you saved it. Open one with a hotkey, a key, or with a profile. |
 | 🎛️ **Stream Deck plugin** | Keys that light up for the active profile, plus Rescue, Sound follows, Open workspace and TV power. **Stream Deck+ dials** control each sound output's volume separately: turn for volume, push to mute. |
 | 🏠 **Home Assistant** | MQTT discovery: profile picker, buttons, the same controls as the Stream Deck (TV switch, workspace buttons, a volume slider and mute per output), sensors and switch events for automations. |
@@ -91,7 +91,7 @@ A workspace is a set of programs, each started if it isn't running and put on a 
 DisplayDeck can turn your TV on before switching to a profile that uses it, and off when switching to one that doesn't (**TV** in the profile's options). In **Settings › TV**, click **Find** to look for LG webOS TVs on your network, then **Pair** and accept the prompt on the TV.
 
 - **Turning on** uses Wake-on-LAN, which most smart TVs support. On LG TVs, turn on *Turn on via Wi-Fi* (or *Mobile TV On*) under Settings › General › Devices. With *Quick Start+* the TV wakes faster.
-- **Turning off** works with LG webOS TVs.
+- **Turning off** works with LG webOS TVs. Choose **Standby** (like the remote's power button) or **Screen off only**: the TV stays on with a dark screen, so it comes back instantly, which suits an OLED used as a monitor.
 - Also from the TV key on Stream Deck, the TV switch in Home Assistant, and `DisplayDeck.exe --tv on|off|toggle`.
 
 <p align="center">
@@ -207,6 +207,7 @@ DisplayDeck.exe --status      list monitors and their current state
 |---|---|
 | `config.json` | Profiles, hotkeys, MQTT settings. Safe to edit by hand while the app is closed. |
 | `switcher.log` | What happened and why, for troubleshooting. |
+| `config.last-good.json` | The last settings that loaded fine. If `config.json` can't be read (say, after a hand edit), the app says what's wrong, keeps the broken file as `config.broken-<time>.json` and goes back to these. |
 
 If the exe's folder isn't writable (e.g. Program Files), these go to `%APPDATA%\DisplayDeck` instead.
 

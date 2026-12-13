@@ -80,6 +80,17 @@ public partial class TvPage : Page
             string.IsNullOrEmpty(tv.ClientKey) ? "Lets the app turn an LG TV off. Click Pair, then accept the prompt on the TV with its remote." : "The app can turn this TV off. Pair again if it stops working.",
             pairPanel);
 
+        // What "off" means.
+        var offMode = new ComboBox { ItemsSource = new[] { "Standby (like the remote)", "Screen off only" }, SelectedIndex = tv.ScreenOffOnly ? 1 : 0, MinWidth = 300 };
+        offMode.SelectionChanged += (_, _) =>
+        {
+            var screenOnly = offMode.SelectedIndex == 1;
+            Dispatcher.BeginInvoke(() => App.Update(c => c.Tv!.OffMode = screenOnly ? "screen" : null));
+        };
+        Row(SymbolRegular.WeatherMoon24, "Turning off",
+            "Screen off only keeps the TV on with a dark screen: it comes back instantly and sound keeps playing. Standby turns the whole TV off.",
+            offMode);
+
         // Test.
         var test = new StackPanel { Orientation = Orientation.Horizontal };
         var on = new Button { Content = "Turn on", Icon = Ui.Icon(SymbolRegular.Power24), IsEnabled = App.TvConfigured && !_busy, Margin = new Thickness(0, 0, 8, 0) };

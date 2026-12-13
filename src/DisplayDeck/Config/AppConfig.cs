@@ -187,10 +187,54 @@ public sealed class AppConfig
         }
     }
 
+    static string BackupPath => Path.Combine(Folder, "config.last-good.json");
+
+    /// <summary>Set when config.json couldn't be read at startup: what happened, for the user.</summary>
+    public static string? LoadProblem { get; private set; }
+
+    /// <summary>
+    /// Reads config.json. A file that can't be read (for example after a hand edit) is kept as
+    /// config.broken-&lt;time&gt;.json, and the last settings that loaded fine are used instead.
+    /// </summary>
     public static AppConfig Load()
     {
         if (!File.Exists(FilePath)) return new AppConfig();
-        return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath), Json) ?? new AppConfig();
+        string text;
+        try { text = File.ReadAllText(FilePath); }
+        catch (Exception ex) { LoadProblem = $"config.json couldn't be opened ({ex.Message}). Using default settings for now."; return new AppConfig(); }
+        try
+        {
+            var cfg = JsonSerializer.Deserialize<AppConfig>(text, Json) ?? new AppConfig();
+            try { if (!File.Exists(BackupPath) || File.ReadAllText(BackupPath) != text) File.WriteAllText(BackupPath, text); } catch { /* backup is best effort */ }
+            return cfg;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            var broken = Path.Combine(Folder, $"config.broken-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            try { File.Move(FilePath, broken); } catch { broken = FilePath; }
+            var why = ex is JsonException je && je.LineNumber is { } line ? $"line {line + 1}: {ShortReason(je)}" : ex.Message;
+            var kept = $"The broken file was kept as {Path.GetFileName(broken)}.";
+            Log.Error($"config.json couldn't be read ({why}). {kept}");
+            try
+            {
+                if (File.Exists(BackupPath) && JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(BackupPath), Json) is { } good)
+                {
+                    File.Copy(BackupPath, FilePath, overwrite: true);
+                    LoadProblem = $"config.json couldn't be read ({why}), so DisplayDeck went back to the last settings that worked. {kept}";
+                    return good;
+                }
+            }
+            catch { /* the backup is broken too */ }
+            LoadProblem = $"config.json couldn't be read ({why}), and there are no earlier settings to go back to, so DisplayDeck starts fresh. {kept}";
+            return new AppConfig();
+        }
+    }
+
+    static string ShortReason(JsonException ex)
+    {
+        var m = ex.Message;
+        var cut = m.IndexOf(" Path:", StringComparison.Ordinal);
+        return (cut > 0 ? m[..cut] : m).TrimEnd('.');
     }
 
     public void Save()
@@ -231,6 +275,12 @@ public sealed class TvSettings
     public string? Mac { get; set; }
     /// <summary>Monitor hardware ID of the TV (e.g. GSMC0C8), so the app knows when its screen has come up.</summary>
     public string? HardwareId { get; set; }
+    /// <summary>
+    /// "screen": turning off only blanks the screen (the TV stays on, wakes instantly; good for OLEDs used as a monitor).
+    /// Null: standby, as with the remote's power button.
+    /// </summary>
+    public string? OffMode { get; set; }
+    [JsonIgnore] public bool ScreenOffOnly => string.Equals(OffMode, "screen", StringComparison.OrdinalIgnoreCase);
     /// <summary>Key the TV gave when pairing, encrypted with Windows DPAPI for the current user.</summary>
     public string? ProtectedClientKey { get; set; }
 

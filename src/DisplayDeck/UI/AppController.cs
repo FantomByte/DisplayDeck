@@ -104,7 +104,13 @@ public sealed class AppController
         _updateTimer.Start();
         Log.Info($"Started. Config: {AppConfig.FilePath}");
 
-        if (firstRun)
+        if (AppConfig.LoadProblem is { } problem)
+        {
+            // Shown once the tray is up, so a broken config.json never leaves the app silently half-started.
+            System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+                MessageBox.Show(problem, "DisplayDeck: settings couldn't be read", MessageBoxButton.OK, MessageBoxImage.Warning));
+        }
+        else if (firstRun)
         {
             Notify("DisplayDeck", "Your current layout was saved as a first profile. Arrange your screens and save more layouts from Settings.");
             OpenSettings();

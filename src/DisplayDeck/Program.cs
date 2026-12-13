@@ -86,7 +86,17 @@ internal static class Program
         var app = new App();
         app.InitializeComponent();
         app.DispatcherUnhandledException += (_, e) => { Log.Error("UI: " + e.Exception); e.Handled = true; };
-        app.Startup += (_, _) => AppController.Start();
+        app.Startup += (_, _) =>
+        {
+            try { AppController.Start(); }
+            catch (Exception ex)
+            {
+                // Without this the app would keep running with no tray icon and no window.
+                Log.Error("Startup failed: " + ex);
+                System.Windows.MessageBox.Show($"DisplayDeck couldn't start:\n\n{ex.Message}\n\nDetails are in switcher.log.", "DisplayDeck", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                app.Shutdown(1);
+            }
+        };
         app.Exit += (_, _) => AppController.Instance?.Shutdown();
         app.Run();
         return 0;

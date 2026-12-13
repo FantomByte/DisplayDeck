@@ -222,6 +222,14 @@ public static class TvPower
         catch (InvalidOperationException ex) when (ex.Message.StartsWith("Couldn't connect", StringComparison.Ordinal)) { return false; }
         using (ws)
         {
+            if (tv.ScreenOffOnly)
+            {
+                // The TV stays on with its screen dark. Newer webOS has the first URI, older the second.
+                try { await RequestAsync(ws, "com.webos.service.tvpower/power/turnOffScreen", "{\"standbyMode\":\"active\"}", ct); }
+                catch (InvalidOperationException) { await RequestAsync(ws, "com.webos.service.tv.power/turnOffScreen", null, ct); }
+                await CloseAsync(ws);
+                return true;
+            }
             await SendAsync(ws, """{"type":"request","id":"off_1","uri":"ssap://system/turnOff"}""", ct);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(5));
@@ -277,7 +285,12 @@ public static class TvPower
         if (state is not null && state.Equals("Screen Off", StringComparison.OrdinalIgnoreCase))
         {
             var (ws, _) = await ConnectLgAsync(tv.Host, tv.ClientKey, TimeSpan.FromSeconds(5), ct);
-            using (ws) { await RequestAsync(ws, "com.webos.service.tvpower/power/turnOnScreen", "{\"standbyMode\":\"active\"}", ct); await CloseAsync(ws); }
+            using (ws)
+            {
+                try { await RequestAsync(ws, "com.webos.service.tvpower/power/turnOnScreen", "{\"standbyMode\":\"active\"}", ct); }
+                catch (InvalidOperationException) { await RequestAsync(ws, "com.webos.service.tv.power/turnOnScreen", null, ct); }
+                await CloseAsync(ws);
+            }
         }
         return state;
     }
