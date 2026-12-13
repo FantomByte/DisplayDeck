@@ -12,7 +12,7 @@
     <AssemblyName>SmartDisplayProfileSwitcher</AssemblyName>
     <RootNamespace>SmartDisplayProfileSwitcher</RootNamespace>
     <Product>Smart Display Profile Switcher</Product>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
