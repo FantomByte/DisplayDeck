@@ -14,7 +14,7 @@ A portable Windows tray app that switches your whole setup with one press: which
 |---|---|
 | 🖥️ **Display profiles** | Save any arrangement of screens (all monitors, just the TV, a virtual display for headless streaming) and switch in one step. Resolution, refresh rate, position, main display, HDR, scaling, brightness and input per screen. |
 | 🔊 **Sound with the screens** | Each profile can set the sound output, its volume and the microphone. *Sound follows the window* sends a program's sound to the speakers of the screen it's on. |
-| 📺 **TV on and off** | Turns the TV on before switching to a profile that uses it (Wake-on-LAN) and off, or just its screen, when switching to one that doesn't (LG webOS). |
+| 📺 **TV on and off** | Turns the TV on before switching to a profile that uses it (Wake-on-LAN) and off, or just its screen, when switching to one that doesn't, and picks its input (LG webOS). |
 | 🗂️ **Workspaces** | Named sets of programs, each started if needed and put on its screen: maximized, half, third or exactly where you saved it. Open one with a hotkey, a key, or with a profile. |
 | 🎛️ **Stream Deck plugin** | Keys that light up for the active profile, plus Rescue, Sound follows, Open workspace and TV power. **Stream Deck+ dials** control each sound output's volume separately: turn for volume, push to mute. |
 | 🏠 **Home Assistant** | MQTT discovery: profile picker, buttons, the same controls as the Stream Deck (TV switch, workspace buttons, a volume slider and mute per output), sensors and switch events for automations. |
@@ -70,7 +70,7 @@ Expand a profile on the **Profiles** page to change, without making a new profil
 - **Sound output**: the playback device to switch to, for example the TV's HDMI audio for *TV only* and your speakers for the desk.
 - **Volume**: the volume of that output after switching, for example lower for TV speakers.
 - **Microphone**: the default recording device, for example your headset at the desk.
-- **TV**: turn the TV on first (switching waits for its screen) or off afterwards. See [TV](#tv).
+- **TV**: turn the TV on first (switching waits for its screen) or off afterwards, and switch it to an input. See [TV](#tv).
 - **Open a workspace**: after switching, open a workspace's programs on their screens. See [Workspaces](#workspaces).
 - **Programs**: something to run when switching to the profile (for example `steam://open/bigpicture`) and something to run when switching away (`steam://close/bigpicture`). **Use Steam Big Picture** fills both in. Alternatively, have the app close the program it started.
 - **Switch automatically when a program starts**: list programs such as `moonlight.exe` or a game, and the app switches to the profile when one of them starts, and back to the previous profile when they all close (if you want). Only the start triggers a switch, so you can still switch away while the program runs.
@@ -94,6 +94,7 @@ DisplayDeck can turn your TV on before switching to a profile that uses it, and 
 
 - **Turning on** uses Wake-on-LAN, which most smart TVs support. On LG TVs, turn on *Turn on via Wi-Fi* (or *Mobile TV On*) under Settings › General › Devices. With *Quick Start+* the TV wakes faster.
 - **Turning off** works with LG webOS TVs. Choose **Standby** (like the remote's power button) or **Screen off only**: the TV stays on with a dark screen, so it comes back instantly, which suits an OLED used as a monitor.
+- **TV input**: a profile can also switch an LG TV to one of its inputs, for example the PC's HDMI port for *Steam TV*. The list shows the names set on the TV and fills in once the TV has been on.
 - Also from the TV key on Stream Deck, the TV switch in Home Assistant, and `DisplayDeck.exe --tv on|off|toggle`.
 
 <p align="center">

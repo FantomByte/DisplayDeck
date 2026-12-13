@@ -218,6 +218,18 @@ public sealed class AppController
     // ---------- TV ----------
 
     public bool TvConfigured => _config.Tv is { Host.Length: > 0 };
+
+    /// <summary>The TV's inputs from the last time it was asked (empty until the TV has been on).</summary>
+    public IReadOnlyList<Integrations.TvPower.TvInput> TvInputs { get; private set; } = [];
+
+    /// <summary>Asks the TV for its inputs and keeps them; returns what's known if the TV is off.</summary>
+    public async Task<IReadOnlyList<Integrations.TvPower.TvInput>> RefreshTvInputsAsync()
+    {
+        if (_config.Tv is not { } tv || string.IsNullOrEmpty(tv.ClientKey)) return TvInputs;
+        var list = await Integrations.TvPower.GetLgInputsAsync(tv);
+        if (list.Count > 0) TvInputs = list;
+        return TvInputs;
+    }
     /// <summary>Whether the TV answered on the network at the last look; null if unknown.</summary>
     public bool? TvIsOn { get; private set; }
     bool _tvChecking;
@@ -310,6 +322,25 @@ public sealed class AppController
         await Integrations.TvPower.WakeAsync(tv);
         if (!string.IsNullOrEmpty(tv.ClientKey))
             try { await Integrations.TvPower.WakeLgScreenAsync(tv); } catch (Exception ex) { Log.Warn("TV screen on: " + ex.Message); }
+    }
+
+    /// <summary>Switches the TV to the profile's input, if the TV is on (a profile set to turn it on has done that already).</summary>
+    async Task TvInputAsync(Profile p)
+    {
+        var tv = _config.Tv!;
+        if (string.IsNullOrEmpty(tv.ClientKey)) return;
+        var name = p.TvInputName ?? p.TvInput;
+        try
+        {
+            if (p.TvPower != "on" && !await IsTvOnAsync(tv, 800)) { Log.Info($"TV is off; not switching it to {name}."); return; }
+            await Integrations.TvPower.SwitchLgInputAsync(tv, p.TvInput!);
+            Log.Info($"TV input: {name}.");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"TV input {name}: {ex.Message}");
+            Notify("TV input not changed", $"{tv.Name} didn't switch to {name}: {ex.Message}", Forms.ToolTipIcon.Warning);
+        }
     }
 
     public async Task TvOffAsync(string source)
@@ -504,6 +535,7 @@ public sealed class AppController
                 ProgramRunner.OnLeave(previous);
             }
             if (p.TvPower == "on" && TvConfigured) await TvOnAsync($"profile '{p.Name}'", waitForScreen: true);
+            if (!string.IsNullOrEmpty(p.TvInput) && p.TvPower != "off" && TvConfigured) await TvInputAsync(p);
             await DisplayManager.ApplyAsync(p);
             if (p.TvPower == "off" && TvConfigured) _ = TvOffAsync($"profile '{p.Name}'");
             if (!string.IsNullOrEmpty(p.AudioDeviceId))

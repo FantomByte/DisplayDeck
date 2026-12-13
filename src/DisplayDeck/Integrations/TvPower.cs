@@ -271,6 +271,48 @@ public static class TvPower
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { return null; }
     }
 
+    public sealed record TvInput(string Id, string Name, bool Connected);
+
+    /// <summary>The TV's inputs (HDMI ports and the names given to them on the TV). Empty if the TV is off or unpaired.</summary>
+    public static async Task<List<TvInput>> GetLgInputsAsync(TvSettings tv, CancellationToken ct = default)
+    {
+        var list = new List<TvInput>();
+        if (string.IsNullOrEmpty(tv.ClientKey) || !await IsReachableAsync(tv.Host, 800)) return list;
+        try
+        {
+            var (ws, _) = await ConnectLgAsync(tv.Host, tv.ClientKey, TimeSpan.FromSeconds(5), ct);
+            using (ws)
+            {
+                var msg = await RequestAsync(ws, "tv/getExternalInputList", null, ct);
+                await CloseAsync(ws);
+                if (msg?["payload"]?["devices"] is JsonArray devices)
+                    foreach (var d in devices)
+                    {
+                        var id = (string?)d?["id"];
+                        if (string.IsNullOrEmpty(id)) continue;
+                        var label = (string?)d!["label"] ?? id;
+                        var product = (string?)d["spdProductDescription"];
+                        var name = string.IsNullOrEmpty(product) || label.Contains(product, StringComparison.OrdinalIgnoreCase) ? label : $"{label} ({product})";
+                        list.Add(new TvInput(id, name, (bool?)d["connected"] == true));
+                    }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { Log.Warn("TV inputs: " + ex.Message); }
+        return list;
+    }
+
+    /// <summary>Switches the TV to an input such as HDMI_2.</summary>
+    public static async Task SwitchLgInputAsync(TvSettings tv, string inputId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(tv.ClientKey)) throw new InvalidOperationException("Pair with the TV first.");
+        var (ws, _) = await ConnectLgAsync(tv.Host, tv.ClientKey, TimeSpan.FromSeconds(5), ct);
+        using (ws)
+        {
+            await RequestAsync(ws, "tv/switchInput", JsonSerializer.Serialize(new { inputId }), ct);
+            await CloseAsync(ws);
+        }
+    }
+
     /// <summary>True for power states where the picture is on.</summary>
     public static bool IsOnState(string? state) =>
         state is not null && (state.Equals("Active", StringComparison.OrdinalIgnoreCase) || state.Equals("Screen Saver", StringComparison.OrdinalIgnoreCase));

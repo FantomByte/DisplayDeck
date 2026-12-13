@@ -62,6 +62,11 @@ public sealed class Profile
     /// <summary>TV power when switching to this profile: "on" (before the screens change), "off" (after) or null to leave it.</summary>
     public string? TvPower { get; set; }
 
+    /// <summary>TV input to switch to with this profile (LG input id such as HDMI_2), or null to leave it.</summary>
+    public string? TvInput { get; set; }
+    /// <summary>The input's name when it was chosen, for showing while the TV is off.</summary>
+    public string? TvInputName { get; set; }
+
     /// <summary>Workspace to open after switching to this profile; null opens none.</summary>
     public string? WorkspaceId { get; set; }
 

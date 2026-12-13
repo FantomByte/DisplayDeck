@@ -239,6 +239,39 @@ public partial class ProfilesPage : Page
                 ? $"Turn {App.Config.Tv!.Name} on before switching to this profile (switching waits for it), or off afterwards."
                 : "Set up your TV on the TV page first.", tvBox));
 
+        // TV input: the list comes from the TV, so it fills in once the TV answers.
+        var inputBox = new ComboBox { MinWidth = 300, VerticalAlignment = VerticalAlignment.Center };
+        List<(string? Id, string Name)> tvInputs = [];
+        void FillInputs(IReadOnlyList<Integrations.TvPower.TvInput> known)
+        {
+            tvInputs = [(null, "Leave it")];
+            foreach (var i in known) tvInputs.Add((i.Id, i.Connected ? i.Name : $"{i.Name} (nothing plugged in)"));
+            if (p.TvInput is not null && !tvInputs.Any(i => i.Id == p.TvInput)) tvInputs.Add((p.TvInput, p.TvInputName ?? p.TvInput));
+            inputBox.Tag = "filling";
+            inputBox.ItemsSource = tvInputs.Select(i => i.Name).ToList();
+            inputBox.SelectedIndex = Math.Max(0, tvInputs.FindIndex(i => i.Id == p.TvInput));
+            inputBox.Tag = null;
+        }
+        FillInputs(App.TvInputs);
+        inputBox.SelectionChanged += (_, _) =>
+        {
+            var i = inputBox.SelectedIndex;
+            if (inputBox.Tag is not null || i < 0 || tvInputs[i].Id == p.TvInput) return;
+            var (id, name) = tvInputs[i];
+            var plain = App.TvInputs.FirstOrDefault(x => x.Id == id)?.Name ?? name;
+            inputBox.Dispatcher.BeginInvoke(() => App.Update(c => { var x = c.Find(p.Id)!; x.TvInput = id; x.TvInputName = id is null ? null : plain; }));
+        };
+        var paired = App.TvConfigured && !string.IsNullOrEmpty(App.Config.Tv!.ClientKey);
+        inputBox.IsEnabled = paired || p.TvInput is not null;
+        if (paired && App.TvInputs.Count == 0)
+            _ = App.RefreshTvInputsAsync().ContinueWith(t => { if (t.Result.Count > 0) FillInputs(t.Result); }, TaskScheduler.FromCurrentSynchronizationContext());
+        root.Children.Add(SettingRow(SymbolRegular.TvUsb24, "TV input",
+            paired
+                ? (App.TvInputs.Count > 0 || p.TvInput is not null
+                    ? $"Switch {App.Config.Tv!.Name} to this input with the profile. Names are the ones set on the TV."
+                    : $"Switch {App.Config.Tv!.Name} to this input with the profile. Turn the TV on to list its tvInputs.")
+                : "Pair with an LG TV on the TV page first.", inputBox));
+
         var wsNames = new List<string> { "None" };
         var wsIds = new List<string?> { null };
         foreach (var w in App.Config.Workspaces) { wsNames.Add(w.Name); wsIds.Add(w.Id); }
