@@ -76,6 +76,18 @@ public sealed class AppController
             _config.Save();
         }
 
+        if (string.IsNullOrEmpty(_config.ApiToken))
+        {
+            _config.ApiToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+            _config.Save();
+        }
+        var ui = Application.Current.Dispatcher;
+        _api = new Integrations.LocalApi(_config.StreamDeckPort, _config.ApiToken!,
+            id => ui.InvokeAsync(() => SwitchAsync(id, "Stream Deck")).Task.Unwrap(),
+            () => ui.InvokeAsync(() => RescueAsync("Stream Deck")).Task.Unwrap());
+        _api.Start();
+        Changed += PublishApiState;
+
         ApplyConfig();
         _poll.Tick += (_, _) => RefreshCurrent();
         _poll.Start();
@@ -114,6 +126,22 @@ public sealed class AppController
     // ---------- configuration ----------
 
     readonly Audio.SoundFollower _sound = new();
+    Integrations.LocalApi? _api;
+    public bool StreamDeckConnectionReady => _api?.Listening == true;
+
+    /// <summary>What the Stream Deck plugin shows: the active profile, one being switched to, and the list of profiles.</summary>
+    void PublishApiState()
+    {
+        if (_api is null) return;
+        var json = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            active = CurrentProfileId,
+            switching = SwitchingToId,
+            rescue = _config.RescueProfile?.Id,
+            profiles = _config.Profiles.Select(p => new { id = p.Id, name = p.Name, hotkey = p.Hotkey }),
+        });
+        _api.Publish(json);
+    }
 
     void ApplyConfig()
     {
@@ -558,6 +586,7 @@ public sealed class AppController
                 else if (line is "keep-layout" or "revert-layout") { var keep = line == "keep-layout"; _ = ui.BeginInvoke(() => KeepLayoutWindow.Answer(keep)); }
                 else if (line == "rescue") _ = ui.BeginInvoke(() => _ = RescueAsync("command line"));
                 else if (line == "exit") _ = ui.BeginInvoke(() => Application.Current.Shutdown());
+                else if (line == "install-streamdeck") _ = ui.BeginInvoke(() => Integrations.StreamDeckPlugin.Install(_config));
                 else if (line.StartsWith("preview-keep-layout ")) { var name = line[20..].Trim(); _ = ui.BeginInvoke(() => _ = KeepLayoutWindow.AskAsync(name, _config.ConfirmSeconds)); }
                 else if (line.StartsWith("apply-local ")) { var id = line[12..].Trim(); _ = ui.BeginInvoke(() => _ = SwitchAsync(id, "tray")); }
                 else if (line.StartsWith("export ")) { var path = line[7..].Trim(); _ = ui.BeginInvoke(() => ProfileTransfer.Export(path, _config.Profiles)); }
@@ -579,6 +608,7 @@ public sealed class AppController
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _hotkeys.Dispose();
         try { _sound.Dispose(); } catch { }
+        _api?.Dispose();
         if (_bridge is not null) { try { _bridge.DisposeAsync().AsTask().Wait(3000); } catch { } }
         _icon.Visible = false;
         _icon.Dispose();

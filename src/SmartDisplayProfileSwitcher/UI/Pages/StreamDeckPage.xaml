@@ -7,9 +7,23 @@
     <StackPanel Style="{StaticResource PageRoot}">
         <TextBlock Style="{StaticResource PageHeader}" Text="Stream Deck" />
         <TextBlock Style="{StaticResource CardDescription}" FontSize="14" TextWrapping="Wrap" Margin="1,0,0,4"
-                   Text="Put your display profiles on Stream Deck keys. Pick one of the three ways below; you can mix them." />
+                   Text="Put your display profiles on Stream Deck keys. The plugin is the best way: its keys light up for the active profile. The other ways below work without it." />
 
         <ui:InfoBar x:Name="CopiedBar" Severity="Success" IsClosable="True" Margin="0,8,0,0" />
+
+        <!-- Plugin -->
+        <TextBlock Style="{StaticResource SectionHeader}" Text="Recommended · Stream Deck plugin" />
+        <ui:CardControl Icon="{ui:SymbolIcon PuzzlePiece24}">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Keys that light up for the active profile" />
+                    <TextBlock x:Name="PluginText" Style="{StaticResource CardDescription}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="20"
+                               Text="1.  Click Install plugin. The Stream Deck app asks to install Display Profiles.&#x0a;2.  In the Stream Deck app, open the Display Profiles category and drag Switch profile onto a key.&#x0a;3.  Choose the profile for that key. The key turns blue with a check mark while that profile is active, however you switched.&#x0a;There's also a Rescue key that goes back to your Default layout." />
+                    <TextBlock x:Name="PluginStatus" Style="{StaticResource CardDescription}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:Button x:Name="InstallPluginButton" Content="Install plugin" Icon="{ui:SymbolIcon ArrowDownload24}" Appearance="Primary" Margin="16,0,0,0" Click="InstallPlugin_Click" />
+        </ui:CardControl>
 
         <!-- Option 1: hotkey -->
         <TextBlock Style="{StaticResource SectionHeader}" Text="Option 1 · Hotkey action (simplest)" />

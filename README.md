@@ -12,7 +12,7 @@ The interface follows the Windows 11 Fluent design: a Mica settings window with 
 - **Global hotkeys** per profile, e.g. `Ctrl+Alt+Win+1`.
 - **More than screens.** A profile can also set HDR, scaling, brightness and input per screen, the sound output, volume and microphone, and start or close programs.
 - **Home Assistant** via MQTT discovery: a *Display profile* dropdown that shows the current profile, a button per profile, and sensors for the screens that are on and the sound output.
-- **Command line** for Stream Deck, scripts, etc.
+- **Stream Deck plugin** whose keys light up for the active profile, and a **command line** for scripts.
 
 <p align="center">
   <img src="docs/screenshots/profiles.png" width="640" alt="Settings window with the list of profiles">
@@ -133,11 +133,15 @@ MQTT topics (node ID defaults to the lowercase computer name):
 
 ## Stream Deck
 
-**Settings › Stream Deck** explains three ways to put profiles on Stream Deck keys:
+**Settings › Stream Deck › Install plugin** adds a **Display Profiles** category to the Stream Deck app:
 
-1. **Hotkey action:** set the key to send the profile's shortcut (for example Ctrl+Alt+Win+3).
-2. **Shortcuts:** click **Create shortcuts** to make one shortcut per profile, then drag them onto keys.
-3. **Open action:** paste the profile's command (shown on that page, with a Copy button) into System › Open.
+- **Switch profile**: choose a profile for the key. The key turns blue with a check mark while that profile is active, however it was switched (hotkey, tray, Home Assistant, a program starting…), and shows *App not running* when the app isn't running.
+- **Rescue**: the same as the rescue shortcut.
+
+The plugin talks to the app over `127.0.0.1` only, with a secret key that is written into the plugin when you install it. After moving `config.json` to another PC, click **Reinstall plugin**. If port `47821` is taken by another program, change `streamDeckPort` in `config.json`, restart the app and reinstall the plugin.
+
+Without the plugin, keys can still switch profiles (but not light up) with a **Hotkey** action that sends the profile's shortcut, a shortcut from **Create shortcuts** dragged onto a key, or an **Open** action with the profile's command (all explained on that page).
+
 ## Command line
 
 ```

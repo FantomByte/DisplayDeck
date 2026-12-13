@@ -1,0 +1,80 @@
+# Draws the Stream Deck plugin images into src/SmartDisplayProfileSwitcher/StreamDeck/images.
+# Run from the repository root: pwsh tools/make-streamdeck-images.ps1
+Add-Type -AssemblyName System.Drawing
+$out = Join-Path $PSScriptRoot '..\src\SmartDisplayProfileSwitcher\StreamDeck\images'
+New-Item -ItemType Directory -Force $out | Out-Null
+$out = (Resolve-Path $out).Path
+
+function New-RoundRect([float]$x, [float]$y, [float]$w, [float]$h, [float]$r) {
+    $p = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $d = $r * 2
+    $p.AddArc($x, $y, $d, $d, 180, 90); $p.AddArc($x + $w - $d, $y, $d, $d, 270, 90)
+    $p.AddArc($x + $w - $d, $y + $h - $d, $d, $d, 0, 90); $p.AddArc($x, $y + $h - $d, $d, $d, 90, 90)
+    $p.CloseFigure(); $p
+}
+
+# A monitor glyph centred in the upper part of a square, scaled to $size.
+function Draw-Monitor($g, [int]$size, [System.Drawing.Color]$color, [float]$top, [float]$scale, [switch]$Check, [System.Drawing.Color]$checkColor) {
+    $s = $size * $scale
+    $x = ($size - $s) / 2; $y = $size * $top
+    $pen = New-Object System.Drawing.Pen($color, [Math]::Max(1.5, $size * 0.045))
+    $pen.LineJoin = 'Round'
+    $sh = $s * 0.62
+    $g.DrawPath($pen, (New-RoundRect $x $y $s $sh ($s * 0.08)))
+    $cx = $size / 2
+    $g.DrawLine($pen, $cx, $y + $sh, $cx, $y + $sh + $s * 0.14)
+    $g.DrawLine($pen, $cx - $s * 0.22, $y + $sh + $s * 0.16, $cx + $s * 0.22, $y + $sh + $s * 0.16)
+    if ($Check) {
+        $cp = New-Object System.Drawing.Pen($checkColor, [Math]::Max(1.5, $size * 0.06)); $cp.StartCap = 'Round'; $cp.EndCap = 'Round'; $cp.LineJoin = 'Round'
+        $pts = [System.Drawing.PointF[]]@(
+            (New-Object System.Drawing.PointF(($x + $s * 0.30), ($y + $sh * 0.52))),
+            (New-Object System.Drawing.PointF(($x + $s * 0.44), ($y + $sh * 0.70))),
+            (New-Object System.Drawing.PointF(($x + $s * 0.72), ($y + $sh * 0.30))))
+        $g.DrawLines($cp, $pts)
+    }
+}
+
+function Save-Image([string]$name, [int]$size, [scriptblock]$draw) {
+    $bmp = New-Object System.Drawing.Bitmap($size, $size)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.SmoothingMode = 'AntiAlias'; $g.Clear([System.Drawing.Color]::Transparent)
+    & $draw $g $size
+    $g.Dispose()
+    $bmp.Save((Join-Path $out $name), [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+}
+
+$blue = [System.Drawing.Color]::FromArgb(255, 0, 120, 212)
+$dark = [System.Drawing.Color]::FromArgb(255, 30, 30, 30)
+$grey = [System.Drawing.Color]::FromArgb(255, 150, 150, 150)
+$white = [System.Drawing.Color]::White
+$amber = [System.Drawing.Color]::FromArgb(255, 230, 150, 40)
+
+foreach ($pair in @(@('', 72), @('@2x', 144))) {
+    $sfx = $pair[0]; $n = $pair[1]
+    # Key, not active: dark with a grey monitor
+    Save-Image "key-off$sfx.png" $n { param($g, $n) $g.Clear($dark); Draw-Monitor $g $n $grey 0.16 0.5 }
+    # Key, active: accent blue with a white monitor and a check mark
+    Save-Image "key-on$sfx.png" $n { param($g, $n) $g.Clear($blue); Draw-Monitor $g $n $white 0.16 0.5 -Check -checkColor $white }
+    # Rescue key: dark with an amber monitor and a return arrow
+    Save-Image "key-rescue$sfx.png" $n {
+        param($g, $n) $g.Clear($dark); Draw-Monitor $g $n $amber 0.16 0.5
+        # a small house inside the screen: "go home"
+        $p = New-Object System.Drawing.Pen($amber, [Math]::Max(1.5, $n * 0.045)); $p.LineJoin = 'Round'
+        $cx = $n / 2; $top = $n * 0.235; $w = $n * 0.2; $h = $n * 0.17
+        $roof = [System.Drawing.PointF[]]@(
+            (New-Object System.Drawing.PointF(($cx - $w * 0.62), ($top + $h * 0.45))),
+            (New-Object System.Drawing.PointF($cx, $top)),
+            (New-Object System.Drawing.PointF(($cx + $w * 0.62), ($top + $h * 0.45))))
+        $g.DrawLines($p, $roof)
+        $g.DrawRectangle($p, $cx - $w * 0.42, $top + $h * 0.42, $w * 0.84, $h * 0.62)
+    }
+}
+foreach ($pair in @(@('', 20), @('@2x', 40))) {
+    Save-Image "action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Monitor $g $n $white 0.12 0.9 -Check -checkColor $white }
+    Save-Image "rescue-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Monitor $g $n $white 0.12 0.9 }
+}
+foreach ($pair in @(@('', 28), @('@2x', 56))) {
+    Save-Image "plugin$($pair[0]).png" $pair[1] { param($g, $n) Draw-Monitor $g $n $white 0.12 0.9 -Check -checkColor $white }
+    Save-Image "category$($pair[0]).png" $pair[1] { param($g, $n) Draw-Monitor $g $n $white 0.12 0.9 }
+}
+Get-ChildItem $out | ForEach-Object { $_.Name }

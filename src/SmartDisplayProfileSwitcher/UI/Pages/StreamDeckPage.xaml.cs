@@ -21,11 +21,37 @@ public partial class StreamDeckPage : Page
         Unloaded += (_, _) => App.Changed -= Rebuild;
     }
 
+    void UpdatePluginStatus()
+    {
+        bool sd = Integrations.StreamDeckPlugin.StreamDeckInstalled;
+        bool installed = Integrations.StreamDeckPlugin.Installed;
+        InstallPluginButton.Content = installed ? "Reinstall plugin" : "Install plugin";
+        InstallPluginButton.IsEnabled = sd;
+        PluginStatus.Text = !sd ? "The Stream Deck app isn't installed on this PC."
+            : !App.StreamDeckConnectionReady ? $"The plugin can't reach this app: port {App.Config.StreamDeckPort} is in use by another program. Change streamDeckPort in config.json, restart the app and reinstall the plugin."
+            : installed ? "Installed. Reinstall after updating this app, or if the keys say App not running while it is."
+            : "";
+        PluginStatus.Visibility = PluginStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void InstallPlugin_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Integrations.StreamDeckPlugin.Install(App.Config);
+            CopiedBar.Title = "Plugin sent to Stream Deck";
+            CopiedBar.Message = "Confirm in the Stream Deck app if it asks. Then find Display Profiles in its list of actions.";
+            CopiedBar.IsOpen = true;
+        }
+        catch (Exception ex) { _ = Dialogs.AlertAsync("Couldn't install the plugin", ex.Message); }
+    }
+
     static string Command(Profile p) => $"\"{ExePath}\" {p.Id}";
 
     void Rebuild()
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(Rebuild); return; }
+        UpdatePluginStatus();
         CommandList.Children.Clear();
         foreach (var p in App.Config.Profiles)
         {

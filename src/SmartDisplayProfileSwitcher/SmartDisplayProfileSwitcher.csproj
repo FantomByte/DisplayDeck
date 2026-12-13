@@ -28,6 +28,9 @@
 
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
+    <EmbeddedResource Include="StreamDeck\**\*" LogicalName="StreamDeck/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Remove="StreamDeck\**\*" />
+    <Content Remove="StreamDeck\**\*" />
   </ItemGroup>
 
   <!-- Portable single-file build: dotnet publish -c Release -r win-x64 -->

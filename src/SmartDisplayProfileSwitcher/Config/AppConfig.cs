@@ -108,6 +108,11 @@ public sealed class AppConfig
     public bool RestoreWindows { get; set; } = true;
     /// <summary>Profile to switch to when no screen is on (e.g. the virtual display); null does nothing.</summary>
     public string? FallbackProfileId { get; set; }
+    /// <summary>Port on 127.0.0.1 for the Stream Deck plugin.</summary>
+    public int StreamDeckPort { get; set; } = 47821;
+    /// <summary>Secret the Stream Deck plugin sends with every request; created on first start.</summary>
+    public string? ApiToken { get; set; }
+
     /// <summary>Shortcut that always works, even if other hotkeys clash: back to the rescue profile without asking.</summary>
     public string RescueHotkey { get; set; } = "Ctrl+Alt+Win+Home";
     /// <summary>Profile the rescue shortcut switches to; null picks the profile called "Default", else the first one.</summary>
