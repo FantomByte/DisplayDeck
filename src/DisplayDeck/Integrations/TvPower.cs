@@ -242,6 +242,61 @@ public static class TvPower
         return true;
     }
 
+    /// <summary>
+    /// Asks a paired LG TV for its power state: "Active", "Screen Off", "Screen Saver", "Active Standby", "Suspend"…
+    /// Null if the TV can't be reached or isn't paired. With Quick Start+ the TV keeps answering in standby, so
+    /// answering alone doesn't mean it's on.
+    /// </summary>
+    public static async Task<string?> GetLgPowerStateAsync(TvSettings tv, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(tv.ClientKey) || !await IsReachableAsync(tv.Host, 800)) return null;
+        try
+        {
+            var (ws, _) = await ConnectLgAsync(tv.Host, tv.ClientKey, TimeSpan.FromSeconds(5), ct);
+            using (ws)
+            {
+                var msg = await RequestAsync(ws, "com.webos.service.tvpower/power/getPowerState", null, ct);
+                await CloseAsync(ws);
+                return (string?)msg?["payload"]?["state"];
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { return null; }
+    }
+
+    /// <summary>True for power states where the picture is on.</summary>
+    public static bool IsOnState(string? state) =>
+        state is not null && (state.Equals("Active", StringComparison.OrdinalIgnoreCase) || state.Equals("Screen Saver", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Wakes a TV that is still on the network but not showing a picture: the screen-off mode gets its screen back,
+    /// standby gets Wake-on-LAN (which the caller sends anyway). Returns the state it found.
+    /// </summary>
+    public static async Task<string?> WakeLgScreenAsync(TvSettings tv, CancellationToken ct = default)
+    {
+        var state = await GetLgPowerStateAsync(tv, ct);
+        if (state is not null && state.Equals("Screen Off", StringComparison.OrdinalIgnoreCase))
+        {
+            var (ws, _) = await ConnectLgAsync(tv.Host, tv.ClientKey, TimeSpan.FromSeconds(5), ct);
+            using (ws) { await RequestAsync(ws, "com.webos.service.tvpower/power/turnOnScreen", "{\"standbyMode\":\"active\"}", ct); await CloseAsync(ws); }
+        }
+        return state;
+    }
+
+    static async Task<JsonNode?> RequestAsync(ClientWebSocket ws, string uri, string? payload, CancellationToken ct)
+    {
+        var id = "req_" + Environment.TickCount64;
+        await SendAsync(ws, $"{{\"type\":\"request\",\"id\":\"{id}\",\"uri\":\"ssap://{uri}\"{(payload is null ? "" : ",\"payload\":" + payload)}}}", ct);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(4));
+        while (true)
+        {
+            var msg = JsonNode.Parse(await ReceiveAsync(ws, cts.Token));
+            if ((string?)msg?["id"] != id) continue;
+            if ((string?)msg!["type"] == "error") throw new InvalidOperationException((string?)msg["error"]);
+            return msg;
+        }
+    }
+
     /// <summary>True if the TV's control connection answers, which means it's on (or in a quick-start standby).</summary>
     public static async Task<bool> IsReachableAsync(string host, int timeoutMs = 1500)
     {

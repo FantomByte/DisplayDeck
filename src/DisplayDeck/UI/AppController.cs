@@ -221,7 +221,7 @@ public sealed class AppController
     {
         if (!TvConfigured || _tvChecking) { if (!TvConfigured) TvIsOn = null; return; }
         _tvChecking = true;
-        try { SetTvState(await Integrations.TvPower.IsReachableAsync(_config.Tv!.Host)); }
+        try { SetTvState(await IsTvOnAsync(_config.Tv!)); }
         finally { _tvChecking = false; }
     }
 
@@ -232,6 +232,28 @@ public sealed class AppController
         PublishApiState();
         _ = _bridge?.PublishExtrasAsync();
         Changed?.Invoke();
+    }
+
+    string? _tvPowerState;
+
+    /// <summary>
+    /// Whether the TV shows a picture. A paired LG TV is asked for its power state, since with Quick Start+ it keeps
+    /// answering on the network in standby; otherwise answering on the network counts as on.
+    /// </summary>
+    async Task<bool> IsTvOnAsync(TvSettings tv, int timeoutMs = 1500)
+    {
+        if (!await Integrations.TvPower.IsReachableAsync(tv.Host, timeoutMs)) { NoteTvPowerState("unreachable"); return false; }
+        if (string.IsNullOrEmpty(tv.ClientKey)) return true;
+        var state = await Integrations.TvPower.GetLgPowerStateAsync(tv);
+        NoteTvPowerState(state ?? "no answer");
+        return Integrations.TvPower.IsOnState(state);   // in Quick Start standby the TV takes the connection but doesn't answer
+    }
+
+    void NoteTvPowerState(string state)
+    {
+        if (state == _tvPowerState) return;
+        _tvPowerState = state;
+        Log.Info($"TV power state: {state}.");
     }
 
     /// <summary>Turns the TV on (true), off (false) or the other way round (null).</summary>
@@ -250,14 +272,14 @@ public sealed class AppController
         Log.Info($"TV on requested by {source}.");
         try
         {
-            bool wasOn = await Integrations.TvPower.IsReachableAsync(tv.Host, 800);
-            if (!wasOn) await Integrations.TvPower.WakeAsync(tv);
+            bool wasOn = await IsTvOnAsync(tv, 800);
+            if (!wasOn) await WakeTvAsync(tv);
             if (!waitForScreen) { _ = ConfirmTvAsync(true); return true; }
             bool up = wasOn;
             for (int i = 0; i < 20 && !up; i++)
             {
-                up = await Integrations.TvPower.IsReachableAsync(tv.Host, 1000);
-                if (!up) { await Task.Delay(1000); if (i % 3 == 2) await Integrations.TvPower.WakeAsync(tv); }
+                up = await IsTvOnAsync(tv, 1000);
+                if (!up) { await Task.Delay(1000); if (i % 3 == 2) await WakeTvAsync(tv); }
             }
             if (!up) { Notify("TV didn't turn on", $"{tv.Name} didn't answer. Check that \"Turn on via Wi-Fi/LAN\" is on in the TV's settings.", Forms.ToolTipIcon.Warning); return false; }
             SetTvState(true);
@@ -274,6 +296,14 @@ public sealed class AppController
             return true;
         }
         catch (Exception ex) { Log.Warn("TV on: " + ex.Message); Notify("Couldn't turn the TV on", ex.Message, Forms.ToolTipIcon.Warning); return false; }
+    }
+
+    /// <summary>Wake-on-LAN, plus turning the screen back on if the TV is on with its screen off.</summary>
+    static async Task WakeTvAsync(TvSettings tv)
+    {
+        await Integrations.TvPower.WakeAsync(tv);
+        if (!string.IsNullOrEmpty(tv.ClientKey))
+            try { await Integrations.TvPower.WakeLgScreenAsync(tv); } catch (Exception ex) { Log.Warn("TV screen on: " + ex.Message); }
     }
 
     public async Task TvOffAsync(string source)
@@ -297,7 +327,7 @@ public sealed class AppController
         {
             await Task.Delay(2000);
             if (!TvConfigured) return;
-            var on = await Integrations.TvPower.IsReachableAsync(_config.Tv!.Host);
+            var on = await IsTvOnAsync(_config.Tv!);
             SetTvState(on);
             if (on == wantOn) return;
         }
