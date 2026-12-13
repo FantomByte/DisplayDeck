@@ -1,6 +1,6 @@
 # Third-party notices
 
-This project's own code is released into the public domain (see `LICENSE`). The released exe also bundles the following open-source components, which keep their own licenses. Each is under the MIT License, reproduced once at the end of this file.
+This project's own code is under the PolyForm Noncommercial License 1.0.0 (see `LICENSE`). The released exe also bundles the following open-source components, which keep their own licenses. Each is under the MIT License, reproduced once at the end of this file.
 
 | Component | Copyright | License |
 |---|---|---|
