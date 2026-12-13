@@ -143,6 +143,25 @@ public static class TvPower
     /// </summary>
     static async Task<(ClientWebSocket Ws, string Key)> ConnectLgAsync(string host, string? clientKey, TimeSpan acceptWait, CancellationToken ct)
     {
+        // webOS updates from 2026 on reject the signed manifest that most remotes share ("403 Pairing rejected:
+        // blacklisted certificate detected"). Without its signature the TV still pairs and turns off; only signed
+        // permissions such as WRITE_SETTINGS are lost, which DisplayDeck doesn't use. Remember which one worked.
+        if (!UnsignedHosts.ContainsKey(host))
+        {
+            try { return await ConnectLgAsync(host, clientKey, acceptWait, signed: true, ct); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("blacklisted certificate", StringComparison.OrdinalIgnoreCase))
+            {
+                Log.Info($"TV {host} rejects the signed manifest; pairing without it.");
+                UnsignedHosts[host] = true;
+            }
+        }
+        return await ConnectLgAsync(host, clientKey, acceptWait, signed: false, ct);
+    }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> UnsignedHosts = new(StringComparer.OrdinalIgnoreCase);
+
+    static async Task<(ClientWebSocket Ws, string Key)> ConnectLgAsync(string host, string? clientKey, TimeSpan acceptWait, bool signed, CancellationToken ct)
+    {
         Exception? last = null;
         foreach (var uri in new[] { $"wss://{host}:3001/", $"ws://{host}:3000/" })
         {
@@ -157,6 +176,7 @@ public static class TvPower
             catch (Exception ex) { last = ex; ws.Dispose(); continue; }
 
             var register = JsonNode.Parse(LgRegistration)!.AsObject();
+            if (!signed && register["payload"]!["manifest"] is JsonObject manifest) { manifest.Remove("signed"); manifest.Remove("signatures"); }
             if (!string.IsNullOrEmpty(clientKey)) register["payload"]!["client-key"] = clientKey;
             await SendAsync(ws, register.ToJsonString(), ct);
 
@@ -254,7 +274,8 @@ public static class TvPower
         try { using var cts = new CancellationTokenSource(1000); await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", cts.Token); } catch { }
     }
 
-    // The registration message LG's own remote app sends; the TV only accepts this signed manifest.
+    // The registration message LG's own remote app sends. Older webOS only accepts it signed; newer versions refuse the
+    // signature and accept it without (see ConnectLgAsync).
     // From aiowebostv (Apache License 2.0), see THIRD-PARTY-NOTICES.md.
     const string LgRegistration = """
     {"type":"register","id":"register_0","payload":{"forcePairing":false,"pairingType":"PROMPT","manifest":{
