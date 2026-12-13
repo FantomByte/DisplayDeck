@@ -4,6 +4,8 @@
 
 **A Smarter Display Profile Switcher.** Formerly *Smart Display Profile Switcher*.
 
+🌐 **[displaydeck.fantombyte.com](https://displaydeck.fantombyte.com/)** · [Download](../../releases/latest)
+
 A portable Windows tray app that switches your whole setup with one press: which screens are on and how they're arranged, the sound output, the TV, and the programs on each screen. Switch from a hotkey, the tray, a **Stream Deck** or **Home Assistant**.
 
 ## Features
