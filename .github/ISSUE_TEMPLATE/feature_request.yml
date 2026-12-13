@@ -1,0 +1,29 @@
+name: Feature request
+description: An idea for something DisplayDeck could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe what you're trying to achieve, not only the solution. For example "Dim the lights when I switch to the TV".
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: Where would you set it up, and how would you use it (hotkey, tray, Stream Deck, Home Assistant…)?
+
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?
+      description: Workarounds, other apps you use for it.
+
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Screens, TV, Stream Deck model or anything else that matters for this idea.

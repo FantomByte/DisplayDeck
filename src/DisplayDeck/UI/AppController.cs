@@ -83,9 +83,7 @@ public sealed class AppController
         }
         var ui = Application.Current.Dispatcher;
         _api = new Integrations.LocalApi(_config.StreamDeckPort, _config.ApiToken!,
-            id => ui.InvokeAsync(() => SwitchAsync(id, "Stream Deck")).Task.Unwrap(),
-            () => ui.InvokeAsync(() => RescueAsync("Stream Deck")).Task.Unwrap(),
-            on => ui.InvokeAsync(() => SetSoundFollows(on, "Stream Deck")).Task);
+            (cmd, q) => ui.InvokeAsync(() => RunCommandAsync(cmd, k => q[k], "Stream Deck")).Task.Unwrap());
         _api.Start();
         Changed += PublishApiState;
 
@@ -143,8 +141,177 @@ public sealed class AppController
             soundFollows = _config.SoundFollowsWindow,
             soundReady = _config.ScreenSounds.Any(s => !string.IsNullOrEmpty(s.DeviceId)),
             profiles = _config.Profiles.Select(p => new { id = p.Id, name = p.Name, hotkey = p.Hotkey }),
+            workspaces = _config.Workspaces.Select(w => new { id = w.Id, name = w.Name }),
+            tv = TvConfigured ? new { name = _config.Tv!.Name, on = TvIsOn } : null,
+            outputs = Outputs.Select(o => new { key = o.Key, id = o.Id, name = o.Name, volume = o.Volume, muted = o.Muted, isDefault = o.IsDefault }),
         });
         _api.Publish(json);
+    }
+
+    // ---------- commands (Stream Deck, Home Assistant) ----------
+
+    static bool? OnOff(string? v) => v?.Trim().ToLowerInvariant() switch
+    {
+        "true" or "1" or "on" or "yes" => true,
+        "false" or "0" or "off" or "no" => false,
+        _ => null,
+    };
+
+    /// <summary>Runs a command from Stream Deck or Home Assistant. Returns false if the command is unknown.</summary>
+    public async Task<bool> RunCommandAsync(string command, Func<string, string?> arg, string source)
+    {
+        switch (command)
+        {
+            case "switch" when !string.IsNullOrEmpty(arg("id")): await SwitchAsync(arg("id")!, source); return true;
+            case "rescue": await RescueAsync(source); return true;
+            case "sound-follow": SetSoundFollows(OnOff(arg("on")), source); return true;
+            case "workspace" when !string.IsNullOrEmpty(arg("id")): await OpenWorkspaceAsync(arg("id")!, source); return true;
+            case "tv": await SetTvAsync(OnOff(arg("on")), source); return true;
+            case "volume": ChangeVolume(arg("device"), arg("set"), arg("delta")); return true;
+            case "mute": SetMute(arg("device"), OnOff(arg("on"))); return true;
+            default: return false;
+        }
+    }
+
+    // ---------- sound outputs ----------
+
+    List<OutputState> _outputs = [];
+    string _outputsKey = "";
+    public IReadOnlyList<OutputState> Outputs => _outputs;
+
+    /// <summary>Reads every output's volume again and tells Stream Deck and Home Assistant if anything changed.</summary>
+    void RefreshOutputs()
+    {
+        List<OutputState> now;
+        try { now = AudioDevices.GetOutputs(); } catch (Exception ex) { Log.Warn("Sound outputs: " + ex.Message); return; }
+        var key = string.Join("|", now.Select(o => $"{o.Id}:{o.Name}:{o.Volume}:{o.Muted}:{o.IsDefault}"));
+        if (key == _outputsKey) return;
+        bool listChanged = string.Join("|", now.Select(o => o.Id + o.Name)) != string.Join("|", _outputs.Select(o => o.Id + o.Name));
+        _outputs = now; _outputsKey = key;
+        PublishApiState();
+        if (_bridge is not null) { if (listChanged) _ = _bridge.AnnounceAsync(); else _ = _bridge.PublishExtrasAsync(); }
+    }
+
+    public void ChangeVolume(string? device, string? set, string? delta)
+    {
+        var id = AudioDevices.Resolve(device);
+        if (id is null) { Log.Warn($"Volume: no sound output '{device}'."); return; }
+        if (int.TryParse(set, out var v)) AudioDevices.SetVolume(id, v);
+        else if (int.TryParse(delta, out var d)) AudioDevices.ChangeVolume(id, d);
+        RefreshOutputs();
+    }
+
+    public void SetMute(string? device, bool? mute)
+    {
+        var id = AudioDevices.Resolve(device);
+        if (id is null) { Log.Warn($"Mute: no sound output '{device}'."); return; }
+        AudioDevices.SetMute(id, mute);
+        RefreshOutputs();
+    }
+
+    // ---------- TV ----------
+
+    public bool TvConfigured => _config.Tv is { Host.Length: > 0 };
+    /// <summary>Whether the TV answered on the network at the last look; null if unknown.</summary>
+    public bool? TvIsOn { get; private set; }
+    bool _tvChecking;
+    int _tvTick;
+
+    async Task CheckTvAsync()
+    {
+        if (!TvConfigured || _tvChecking) { if (!TvConfigured) TvIsOn = null; return; }
+        _tvChecking = true;
+        try { SetTvState(await Integrations.TvPower.IsReachableAsync(_config.Tv!.Host)); }
+        finally { _tvChecking = false; }
+    }
+
+    void SetTvState(bool? on)
+    {
+        if (on == TvIsOn) return;
+        TvIsOn = on;
+        PublishApiState();
+        _ = _bridge?.PublishExtrasAsync();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Turns the TV on (true), off (false) or the other way round (null).</summary>
+    public async Task SetTvAsync(bool? on, string source)
+    {
+        if (!TvConfigured) { Notify("No TV set up", "Set up your TV on the TV page in Settings first.", Forms.ToolTipIcon.Warning); return; }
+        if (on is null) { await CheckTvAsync(); on = TvIsOn != true; }
+        if (on == true) await TvOnAsync(source, waitForScreen: false);
+        else await TvOffAsync(source);
+    }
+
+    /// <summary>Wakes the TV. With waitForScreen, waits until its screen is there to switch to (up to about 25 s).</summary>
+    public async Task<bool> TvOnAsync(string source, bool waitForScreen)
+    {
+        var tv = _config.Tv!;
+        Log.Info($"TV on requested by {source}.");
+        try
+        {
+            bool wasOn = await Integrations.TvPower.IsReachableAsync(tv.Host, 800);
+            if (!wasOn) await Integrations.TvPower.WakeAsync(tv);
+            if (!waitForScreen) { _ = ConfirmTvAsync(true); return true; }
+            bool up = wasOn;
+            for (int i = 0; i < 20 && !up; i++)
+            {
+                up = await Integrations.TvPower.IsReachableAsync(tv.Host, 1000);
+                if (!up) { await Task.Delay(1000); if (i % 3 == 2) await Integrations.TvPower.WakeAsync(tv); }
+            }
+            if (!up) { Notify("TV didn't turn on", $"{tv.Name} didn't answer. Check that \"Turn on via Wi-Fi/LAN\" is on in the TV's settings.", Forms.ToolTipIcon.Warning); return false; }
+            SetTvState(true);
+            if (!wasOn && !string.IsNullOrEmpty(tv.HardwareId))
+            {
+                // The TV's screen shows up a few seconds after its network does.
+                for (int i = 0; i < 16; i++)
+                {
+                    if (DisplayManager.GetMonitors().Any(m => string.Equals(m.HardwareId, tv.HardwareId, StringComparison.OrdinalIgnoreCase))) break;
+                    await Task.Delay(500);
+                }
+                await Task.Delay(1500);
+            }
+            return true;
+        }
+        catch (Exception ex) { Log.Warn("TV on: " + ex.Message); Notify("Couldn't turn the TV on", ex.Message, Forms.ToolTipIcon.Warning); return false; }
+    }
+
+    public async Task TvOffAsync(string source)
+    {
+        var tv = _config.Tv!;
+        Log.Info($"TV off requested by {source}.");
+        try
+        {
+            if (string.IsNullOrEmpty(tv.ClientKey)) { Notify("TV not paired", "Pair with your TV on the TV page in Settings so the app can turn it off.", Forms.ToolTipIcon.Warning); return; }
+            if (await Integrations.TvPower.TurnOffLgAsync(tv)) Log.Info($"Turned {tv.Name} off.");
+            else Log.Info($"{tv.Name} didn't answer, so it's probably off already.");
+            _ = ConfirmTvAsync(false);
+        }
+        catch (Exception ex) { Log.Warn("TV off: " + ex.Message); Notify("Couldn't turn the TV off", ex.Message, Forms.ToolTipIcon.Warning); }
+    }
+
+    /// <summary>After a power command, look until the TV's state matches (or give up after ~20 s).</summary>
+    async Task ConfirmTvAsync(bool wantOn)
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            await Task.Delay(2000);
+            if (!TvConfigured) return;
+            var on = await Integrations.TvPower.IsReachableAsync(_config.Tv!.Host);
+            SetTvState(on);
+            if (on == wantOn) return;
+        }
+    }
+
+    // ---------- workspaces ----------
+
+    public async Task OpenWorkspaceAsync(string id, string source)
+    {
+        var w = _config.FindWorkspace(id);
+        if (w is null) { Notify("Unknown workspace", id, Forms.ToolTipIcon.Warning); return; }
+        Log.Info($"Workspace '{w.Name}' requested by {source}.");
+        int placed = await Workspaces.OpenAsync(w);
+        if (placed < w.Apps.Count) Notify($"Workspace {w.Name}", $"Placed {placed} of {w.Apps.Count} programs. See the log for details.", Forms.ToolTipIcon.Warning);
     }
 
     void ApplyConfig()
@@ -163,6 +330,12 @@ public sealed class AppController
             var id = p.Id;
             var err = _hotkeys.Register(p.Hotkey!, () => _ = SwitchAsync(id, "hotkey"));
             if (err is not null) { errors.Add($"{p.Name}: {err}"); Log.Warn("Hotkey " + err); }
+        }
+        foreach (var w in _config.Workspaces.Where(w => !string.IsNullOrWhiteSpace(w.Hotkey)))
+        {
+            var id = w.Id;
+            var err = _hotkeys.Register(w.Hotkey!, () => _ = OpenWorkspaceAsync(id, "hotkey"));
+            if (err is not null) { errors.Add($"Workspace {w.Name}: {err}"); Log.Warn("Hotkey " + err); }
         }
         HotkeyErrors = errors;
         if (errors.Count > 0) Notify("Some hotkeys couldn't be registered", string.Join("\n", errors), Forms.ToolTipIcon.Warning);
@@ -209,9 +382,11 @@ public sealed class AppController
         if (_bridge is not null) { var old = _bridge; _bridge = null; await old.DisposeAsync(); }
         if (key is null || string.IsNullOrWhiteSpace(m.Host)) { BridgeStatusChanged?.Invoke(); return; }
 
-        _bridge = new HomeAssistantBridge(m, () => _config.Profiles);
+        _bridge = new HomeAssistantBridge(m, () => _config.Profiles, () => new HomeAssistantBridge.Extras(
+            _config.SoundFollowsWindow, _config.Workspaces, TvConfigured ? _config.Tv!.Name : null, TvIsOn, _outputs));
         var ui = Application.Current.Dispatcher;
         _bridge.ProfileRequested += id => ui.BeginInvoke(() => _ = SwitchAsync(id, "Home Assistant"));
+        _bridge.CommandRequested += (cmd, args) => ui.BeginInvoke(() => _ = RunCommandAsync(cmd, k => args.GetValueOrDefault(k), "Home Assistant"));
         _bridge.StatusChanged += _ => ui.BeginInvoke(() => BridgeStatusChanged?.Invoke());
         await _bridge.PublishStateAsync(_config.Profiles.FirstOrDefault(p => p.Id == CurrentProfileId));
         _bridge.Start();
@@ -292,7 +467,9 @@ public sealed class AppController
                 if (_config.RestoreWindows && !string.IsNullOrEmpty(previous.Id)) WindowLayouts.Save(previous.Id);
                 ProgramRunner.OnLeave(previous);
             }
+            if (p.TvPower == "on" && TvConfigured) await TvOnAsync($"profile '{p.Name}'", waitForScreen: true);
             await DisplayManager.ApplyAsync(p);
+            if (p.TvPower == "off" && TvConfigured) _ = TvOffAsync($"profile '{p.Name}'");
             if (!string.IsNullOrEmpty(p.AudioDeviceId))
             {
                 var dev = await AudioDevices.SetDefaultWhenAvailableAsync(p.AudioDeviceId, p.AudioDeviceName, TimeSpan.FromSeconds(8));
@@ -316,7 +493,9 @@ public sealed class AppController
                 catch (Exception ex) { Notify($"Couldn't start the program for {p.Name}", ex.Message, Forms.ToolTipIcon.Warning); }
             }
             _lastSwitchedId = string.IsNullOrEmpty(p.Id) ? null : p.Id;
-            if (changing && _config.RestoreWindows && !string.IsNullOrEmpty(p.Id) && WindowLayouts.Has(p.Id)) _ = RestoreWindowsAsync(p.Id);
+            var workspace = changing && !string.IsNullOrEmpty(p.WorkspaceId) ? _config.FindWorkspace(p.WorkspaceId) : null;
+            bool restore = changing && _config.RestoreWindows && !string.IsNullOrEmpty(p.Id) && WindowLayouts.Has(p.Id);
+            if (restore || workspace is not null) _ = RestoreWindowsAsync(restore ? p.Id : null, workspace);
             _ = RecheckSoundAsync();
             return true;
         }
@@ -356,13 +535,17 @@ public sealed class AppController
         foreach (var delay in new[] { 2000, 6000 }) { await Task.Delay(delay); _sound.CheckAllWindows(); }
     }
 
-    /// <summary>Windows moves windows around for a few seconds after screens change; put them back after it settles, twice.</summary>
-    static async Task RestoreWindowsAsync(string profileId)
+    /// <summary>
+    /// Windows moves windows around for a few seconds after screens change; put them back after it settles, twice.
+    /// Then open the profile's workspace, so its placements win over the remembered ones.
+    /// </summary>
+    static async Task RestoreWindowsAsync(string? profileId, Workspace? workspace)
     {
         await Task.Delay(1500);
-        WindowLayouts.Restore(profileId);
-        await Task.Delay(3000);
-        WindowLayouts.Restore(profileId);
+        if (profileId is not null) WindowLayouts.Restore(profileId);
+        await Task.Delay(workspace is null ? 3000 : 1000);
+        if (workspace is not null) { Log.Info($"Opening workspace '{workspace.Name}' for the profile."); await Workspaces.OpenAsync(workspace); }
+        else if (profileId is not null) WindowLayouts.Restore(profileId);
     }
 
     // ---------- automatic switching ----------
@@ -370,6 +553,8 @@ public sealed class AppController
     void WatchTick()
     {
         try { _sound.Tick(); } catch (Exception ex) { Log.Warn("Sound follows the window: " + ex.Message); }
+        if (!_switching) RefreshOutputs();
+        if (TvConfigured && ++_tvTick % 2 == 0) _ = CheckTvAsync();   // every ~6 s
         if (_config.FallbackProfileId is not null)
         {
             try { CheckFallback(DisplayManager.GetMonitors()); } catch (Exception ex) { Log.Warn("Fallback check: " + ex.Message); }
@@ -601,6 +786,8 @@ public sealed class AppController
                 else if (line is "keep-layout" or "revert-layout") { var keep = line == "keep-layout"; _ = ui.BeginInvoke(() => KeepLayoutWindow.Answer(keep)); }
                 else if (line == "rescue") _ = ui.BeginInvoke(() => _ = RescueAsync("command line"));
                 else if (line == "exit") _ = ui.BeginInvoke(() => Application.Current.Shutdown());
+                else if (line.StartsWith("workspace ")) { var id = line[10..].Trim(); _ = ui.BeginInvoke(() => _ = OpenWorkspaceAsync(id, "command line")); }
+                else if (line.StartsWith("tv ")) { var v = line[3..].Trim(); _ = ui.BeginInvoke(() => _ = SetTvAsync(OnOff(v), "command line")); }
                 else if (line == "install-streamdeck") _ = ui.BeginInvoke(() => Integrations.StreamDeckPlugin.Install(_config));
                 else if (line.StartsWith("preview-keep-layout ")) { var name = line[20..].Trim(); _ = ui.BeginInvoke(() => _ = KeepLayoutWindow.AskAsync(name, _config.ConfirmSeconds)); }
                 else if (line.StartsWith("apply-local ")) { var id = line[12..].Trim(); _ = ui.BeginInvoke(() => _ = SwitchAsync(id, "tray")); }

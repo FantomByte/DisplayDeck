@@ -75,6 +75,19 @@ public static class ProgramRunner
             }
     }
 
+    /// <summary>The process name a command starts ("C:\x\Code.exe" → "Code"); null for URLs and shortcuts.</summary>
+    public static string? ProgramNameOf(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command) || command.Contains("://")) return null;
+        try
+        {
+            var file = Parse(command).FileName;
+            var ext = Path.GetExtension(file);
+            return ext.Length == 0 || ext.Equals(".exe", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(file) : null;
+        }
+        catch { return null; }
+    }
+
     /// <summary>Accepts a URL (steam://…), a path, a quoted path followed by arguments, or a path followed by arguments.</summary>
     public static ProcessStartInfo Parse(string command)
     {

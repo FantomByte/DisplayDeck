@@ -4,17 +4,23 @@
 
 **A Smarter Display Profile Switcher.** Formerly *Smart Display Profile Switcher*.
 
-A small portable Windows tray app that switches between sets of monitors: all screens, just the TV, the main three, everything except one, or a virtual display only (headless). Each profile can have a global hotkey, and the profiles show up in **Home Assistant** over MQTT so you can switch remotely.
+A portable Windows tray app that switches your whole setup with one press: which screens are on and how they're arranged, the sound output, the TV, and the programs on each screen. Switch from a hotkey, the tray, a **Stream Deck** or **Home Assistant**.
 
-The interface follows the Windows 11 Fluent design: a Mica settings window with a navigation pane and Settings-style cards, a tray flyout for one-click switching, and automatic light/dark theme.
+## Features
 
-- **One exe, no installer.** Settings live in `config.json` next to the exe.
-- **Reliable switching.** Uses the Windows display configuration API (`SetDisplayConfig`) to apply the whole layout in one step: which monitors are on, their positions, resolution, refresh rate and the primary monitor. Monitors are matched by their EDID ID, not by `\\.\DISPLAYn` numbers, which change whenever a monitor is turned off.
-- **Profiles are captured, not written by hand.** Arrange your screens in Windows Settings, then click *Save current layout as new profile*.
-- **Global hotkeys** per profile, e.g. `Ctrl+Alt+Win+1`.
-- **More than screens.** A profile can also set HDR, scaling, brightness and input per screen, the sound output, volume and microphone, and start or close programs.
-- **Home Assistant** via MQTT discovery: a *Display profile* dropdown that shows the current profile, a button per profile, and sensors for the screens that are on and the sound output.
-- **Stream Deck plugin** whose keys light up for the active profile, and a **command line** for scripts.
+| | |
+|---|---|
+| 🖥️ **Display profiles** | Save any arrangement of screens (all monitors, just the TV, a virtual display for headless streaming) and switch in one step. Resolution, refresh rate, position, main display, HDR, scaling, brightness and input per screen. |
+| 🔊 **Sound with the screens** | Each profile can set the sound output, its volume and the microphone. *Sound follows the window* sends a program's sound to the speakers of the screen it's on. |
+| 📺 **TV on and off** | Turns the TV on before switching to a profile that uses it (Wake-on-LAN) and off when switching to one that doesn't (LG webOS). |
+| 🗂️ **Workspaces** | Named sets of programs, each started if needed and put on its screen: maximized, half, third or exactly where you saved it. Open one with a hotkey, a key, or with a profile. |
+| 🎛️ **Stream Deck plugin** | Keys that light up for the active profile, plus Rescue, Sound follows, Open workspace and TV power. **Stream Deck+ dials** control each sound output's volume separately: turn for volume, push to mute. |
+| 🏠 **Home Assistant** | MQTT discovery: profile picker, buttons, the same controls as the Stream Deck (TV switch, workspace buttons, a volume slider and mute per output), sensors and switch events for automations. |
+| ⌨️ **Hotkeys and automation** | A global hotkey per profile and workspace, switching when a game or streaming app starts, a fallback when no screen is on, and a command line for scripts. |
+| 🛟 **Hard to get stuck** | "Keep this layout?" countdown that reverts automatically, and a rescue shortcut that always brings your screens back. |
+| 📦 **Portable** | One exe, no installer, settings in `config.json` next to it. Updates itself from GitHub releases. |
+
+The interface follows Windows 11's Fluent design: a Mica settings window, a tray flyout for one-click switching, and automatic light and dark themes. Switching uses the Windows display configuration API (`SetDisplayConfig`) and matches monitors by their EDID ID, so it keeps working when Windows renumbers displays.
 
 <p align="center">
   <img src="docs/screenshots/profiles.png" width="640" alt="Settings window with the list of profiles">
@@ -43,7 +49,7 @@ To change a profile later, arrange the screens and use **Update from current lay
 
 ### "Windows protected your PC"
 
-The exe isn't code-signed, so the first time you run a download of it, Microsoft Defender SmartScreen may show **Windows protected your PC**. Click **More info**, check that the app is *DisplayDeck.exe*, then click **Run anyway**. Windows remembers that choice for this exe.
+Until code signing is set up (see [Code signing policy](#code-signing-policy)), the exe isn't signed, so the first time you run a download of it, Microsoft Defender SmartScreen may show **Windows protected your PC**. Click **More info**, check that the app is *DisplayDeck.exe*, then click **Run anyway**. Windows remembers that choice for this exe.
 
 You can also clear the warning before running it: right-click the downloaded zip › **Properties** › tick **Unblock** › **OK**, then unzip. Updates installed from **Settings › About** don't show the warning.
 
@@ -98,6 +104,12 @@ The app checks GitHub for a new release twice a day and shows a notification. **
    - `sensor.<pc>_displays_screens_on`: how many screens are on, with their names in the `screens` attribute
    - `sensor.<pc>_displays_sound_output`: the current sound output
    - `event.<pc>_displays_profile_switch`: fires on every switch (see below)
+   - The same controls as the Stream Deck plugin:
+     - `button.<pc>_displays_rescue`: the rescue shortcut
+     - `switch.<pc>_displays_sound_follows_the_window`: turns *Sound follows the window* on or off
+     - `button.<pc>_displays_workspace_<name>`: one per workspace
+     - `switch.<pc>_displays_<tv name>`: the TV's power, once a TV is set up
+     - `number.<pc>_displays_volume_<output>` and `switch.<pc>_displays_mute_<output>`: a volume slider and mute for each sound output. An output that isn't connected (say, a TV that's off) shows as unavailable.
 
 Use them on dashboards, in automations (`select.select_option` / `button.press`), or by voice.
 
@@ -132,6 +144,12 @@ MQTT topics (node ID defaults to the lowercase computer name):
 | `displayprofiles/<node>/screens` | Number of screens on (attributes in `.../screens/attributes`) |
 | `displayprofiles/<node>/sound_output` | Current sound output |
 | `displayprofiles/<node>/event` | JSON event on every switch (not retained) |
+| `displayprofiles/<node>/cmd/rescue` | Any payload: the rescue shortcut |
+| `displayprofiles/<node>/cmd/sound_follow` | `ON`, `OFF` or `toggle` |
+| `displayprofiles/<node>/cmd/workspace` | A workspace id or name to open |
+| `displayprofiles/<node>/cmd/tv` | `ON`, `OFF` or `toggle` (state in `.../tv`) |
+| `displayprofiles/<node>/cmd/volume/<key>` | Volume 0–100 for a sound output (state in `.../volume/<key>`) |
+| `displayprofiles/<node>/cmd/mute/<key>` | `ON`, `OFF` or `toggle` (state in `.../mute/<key>`) |
 
 ## Stream Deck
 
@@ -140,6 +158,9 @@ MQTT topics (node ID defaults to the lowercase computer name):
 - **Switch profile**: choose a profile for the key. The key turns blue with a check mark while that profile is active, however it was switched (hotkey, tray, Home Assistant, a program starting…), and shows *App not running* when the app isn't running.
 - **Sound follows the window**: turns that setting on or off. The key lights up while it's on, and says *Set up in app* until a screen has a sound device.
 - **Rescue**: the same as the rescue shortcut.
+- **Open workspace**: opens a workspace's programs on their screens.
+- **TV power**: turns the TV on, off, or the other way round; lit while the TV is on.
+- **Volume**, for **Stream Deck+** dials (also works on keys): pick a sound output for each dial. Turn to change its volume; push the dial or tap the touch strip to mute. Each dial controls its own device, whichever is the Windows default, so speakers, headset and TV volume can sit side by side. On a key, pressing mutes.
 
 The plugin talks to the app over `127.0.0.1` only, with a secret key that is written into the plugin when you install it. After moving `config.json` to another PC, click **Reinstall plugin**. If port `47821` is taken by another program, change `streamDeckPort` in `config.json`, restart the app and reinstall the plugin.
 
@@ -151,6 +172,8 @@ Without the plugin, keys can still switch profiles (but not light up) with a **H
 DisplayDeck.exe               start in the tray (or open Settings if already running)
 DisplayDeck.exe <profile>     switch by id or name (handled by the running app if there is one)
 DisplayDeck.exe --rescue      back to the rescue profile, or every screen on if that fails
+DisplayDeck.exe --workspace <name>   open a workspace (needs the app running)
+DisplayDeck.exe --tv on|off|toggle   turn the TV on or off (needs the app running)
 DisplayDeck.exe --list        list profiles, * marks the active one
 DisplayDeck.exe --audio       list sound output devices and microphones
 DisplayDeck.exe --status      list monitors and their current state
@@ -174,6 +197,17 @@ dotnet publish src/DisplayDeck -c Release -o publish
 ```
 
 This produces a self-contained single `DisplayDeck.exe` in `publish/`. Pushing a tag like `v1.0.0` builds it on GitHub Actions and attaches the zip to a release.
+
+## Code signing policy
+
+Free code signing for Windows releases is provided by [SignPath.io](https://about.signpath.io), with a certificate from the [SignPath Foundation](https://signpath.org).
+
+- **Committers and reviewers:** [FantomByte](https://github.com/FantomByte)
+- **Approvers:** [FantomByte](https://github.com/FantomByte)
+
+Only releases built by this repository's GitHub Actions workflow from tagged source are signed; each signing request is approved by hand.
+
+**Privacy:** DisplayDeck doesn't send information to any networked system unless you ask it to. It talks to the MQTT broker you configure (Home Assistant), to your TV on your local network, and to the Stream Deck app on this PC only, and it checks GitHub for new releases (which you can turn off in **Settings › About**).
 
 ## License
 

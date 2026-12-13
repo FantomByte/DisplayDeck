@@ -1,0 +1,39 @@
+<Page
+    x:Class="DisplayDeck.UI.Pages.TvPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="TV">
+    <StackPanel Style="{StaticResource PageRoot}">
+        <TextBlock Style="{StaticResource PageHeader}" Text="TV" />
+        <TextBlock Style="{StaticResource CardDescription}" FontSize="14" TextWrapping="Wrap" Margin="1,0,0,4"
+                   Text="Turn your TV on before switching to a profile that uses it, and off when switching to one that doesn't. Choose what each profile does on the Profiles page. Turning on works with most smart TVs; turning off works with LG webOS TVs." />
+
+        <ui:InfoBar x:Name="MessageBar" IsClosable="True" Margin="0,8,0,0" />
+
+        <TextBlock Style="{StaticResource SectionHeader}" Text="Your TV" />
+        <ui:CardControl Icon="{ui:SymbolIcon Search24}">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Find your TV" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap"
+                               Text="Looks for LG TVs on your network. The TV must be on. For other TVs, type its address below." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:Button x:Name="FindButton" Content="Find" Icon="{ui:SymbolIcon Search24}" Margin="16,0,0,0" Click="Find_Click" />
+        </ui:CardControl>
+
+        <StackPanel x:Name="Details" />
+
+        <TextBlock Style="{StaticResource SectionHeader}" Text="Before you start" />
+        <ui:CardControl Icon="{ui:SymbolIcon Lightbulb24}">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Let the TV be turned on over the network" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="20"
+                               Text="•  LG: Settings › General › Devices › TV Management (or External Devices) › turn on &quot;Turn on via Wi-Fi&quot; (also called &quot;Mobile TV On&quot;). Quick Start+ helps it wake faster.&#x0a;•  Other TVs: turn on Wake-on-LAN or network standby in the TV's settings.&#x0a;•  Give the TV a fixed address in your router, so it can always be found." />
+                </StackPanel>
+            </ui:CardControl.Header>
+        </ui:CardControl>
+    </StackPanel>
+</Page>

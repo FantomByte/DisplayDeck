@@ -8,13 +8,13 @@
 <body>
 <script>
   "use strict";
-  const SWITCH = "com.fantombyte.displayprofiles.switch";
-  const RESCUE = "com.fantombyte.displayprofiles.rescue";
-  const SOUND = "com.fantombyte.displayprofiles.soundfollow";
+  const ID = "com.fantombyte.displayprofiles.";
+  const SWITCH = ID + "switch", RESCUE = ID + "rescue", SOUND = ID + "soundfollow";
+  const WORKSPACE = ID + "workspace", TV = ID + "tv", VOLUME = ID + "volume";
   let ws = null;
-  let state = null;          // { active, switching, rescue, profiles: [{ id, name, hotkey }] } or null if the app isn't running
-  let events = null;
-  const keys = {};           // context -> { action, settings }
+  let state = null;          // the app's state (see LocalApi.cs), or null if the app isn't running
+  const keys = {};           // context -> { action, settings, controller }
+  const pending = {};        // volume dial context -> { ticks, timer, shown }
 
   // Called by Stream Deck when the plugin loads.
   function connectElgatoStreamDeckSocket(port, uuid, registerEvent) {
@@ -31,70 +31,159 @@
     return "http://127.0.0.1:" + DP.port + path + sep + "token=" + encodeURIComponent(DP.token);
   }
 
+  function post(path, ctx) {
+    return fetch(url(path), { method: "POST" })
+      .then(r => { if (!r.ok) throw new Error(r.status); })
+      .catch(() => { if (ctx) send({ event: "showAlert", context: ctx }); });
+  }
+
   // Live state from the app. EventSource reconnects by itself when the app restarts.
   function connectApp() {
-    events = new EventSource(url("/events"));
+    const events = new EventSource(url("/events"));
     events.onmessage = e => { state = JSON.parse(e.data); refreshAll(); };
     events.onerror = () => { if (state !== null) { state = null; refreshAll(); } };
   }
 
   function onStreamDeck(m) {
-    const ctx = m.context;
+    const ctx = m.context, p = m.payload || {};
     switch (m.event) {
       case "willAppear":
-        keys[ctx] = { action: m.action, settings: (m.payload && m.payload.settings) || {} };
+        keys[ctx] = { action: m.action, settings: p.settings || {}, controller: p.controller || "Keypad" };
         refresh(ctx);
         break;
       case "willDisappear":
         delete keys[ctx];
         break;
       case "didReceiveSettings":
-        if (keys[ctx]) { keys[ctx].settings = m.payload.settings || {}; refresh(ctx); }
+        if (keys[ctx]) { keys[ctx].settings = p.settings || {}; refresh(ctx); }
         break;
       case "keyDown":
-        press(ctx, m.action, (m.payload && m.payload.settings) || {});
+        press(ctx, m.action, p.settings || {});
+        break;
+      case "dialRotate":
+        rotate(ctx, p.settings || {}, p.ticks || 0);
+        break;
+      case "dialDown":
+      case "dialPress":   // older Stream Deck versions
+        if (m.event === "dialPress" && !p.pressed) break;
+        mute(ctx, p.settings || {});
+        break;
+      case "touchTap":
+        mute(ctx, p.settings || {});
         break;
       case "propertyInspectorDidAppear":
       case "sendToPlugin":
-        send({ event: "sendToPropertyInspector", context: ctx, action: m.action, payload: { profiles: state ? state.profiles : null, rescue: state ? state.rescue : null } });
+        send({ event: "sendToPropertyInspector", context: ctx, action: m.action, payload: {
+          running: !!state,
+          profiles: state ? state.profiles : null,
+          workspaces: state ? state.workspaces || [] : null,
+          outputs: state ? state.outputs || [] : null,
+          tv: state ? state.tv : null,
+        } });
         break;
     }
   }
 
-  function profileName(id) {
-    const p = state && state.profiles.find(p => p.id === id);
-    return p ? p.name : null;
+  function setTitle(ctx, title) { send({ event: "setTitle", context: ctx, payload: { title, target: 0 } }); }
+  function setState(ctx, on) { send({ event: "setState", context: ctx, payload: { state: on ? 1 : 0 } }); }
+
+  function output(s) {
+    if (!state || !state.outputs) return null;
+    const key = s.device || "default";
+    if (key === "default") return state.outputs.find(o => o.isDefault) || null;
+    return state.outputs.find(o => o.key === key) || null;
   }
 
   function refresh(ctx) {
     const k = keys[ctx];
     if (!k) return;
-    const s = k.settings;
-    if (k.action === RESCUE) {
-      if (s.showName !== false) send({ event: "setTitle", context: ctx, payload: { title: "Rescue", target: 0 } });
-      return;
-    }
-    if (k.action === SOUND) {
-      const on = !!(state && state.soundFollows);
-      send({ event: "setState", context: ctx, payload: { state: on ? 1 : 0 } });
-      if (s.showName !== false) {
-        let title = on ? "Sound\nfollows" : "Sound\nstays";
-        if (!state) title = "App not\nrunning";
-        else if (!state.soundReady) title = "Set up\nin app";
-        send({ event: "setTitle", context: ctx, payload: { title, target: 0 } });
+    const s = k.settings, show = s.showName !== false;
+    switch (k.action) {
+      case RESCUE:
+        if (show) setTitle(ctx, "Rescue");
+        return;
+      case SOUND: {
+        const on = !!(state && state.soundFollows);
+        setState(ctx, on);
+        if (show) setTitle(ctx, !state ? "App not\nrunning" : !state.soundReady ? "Set up\nin app" : on ? "Sound\nfollows" : "Sound\nstays");
+        return;
       }
-      return;
+      case WORKSPACE: {
+        const w = state && (state.workspaces || []).find(w => w.id === s.workspaceId);
+        if (show) setTitle(ctx, !s.workspaceId ? "Pick a\nworkspace" : !state ? "App not\nrunning" : !w ? "Workspace\ndeleted" : wrap(w.name));
+        return;
+      }
+      case TV: {
+        const on = !!(state && state.tv && state.tv.on);
+        setState(ctx, on);
+        if (show) setTitle(ctx, !state ? "App not\nrunning" : !state.tv ? "Set up\nin app" : wrap(state.tv.name) + (on ? "\nOn" : "\nOff"));
+        return;
+      }
+      case VOLUME:
+        refreshVolume(ctx, k);
+        return;
     }
+    // Switch profile
     const active = !!(state && s.profileId && state.active === s.profileId);
-    send({ event: "setState", context: ctx, payload: { state: active ? 1 : 0 } });
-    if (s.showName !== false) {
-      let title = profileName(s.profileId);
-      if (!s.profileId) title = "Pick a\nprofile";
-      else if (!state) title = "App not\nrunning";
-      else if (title === null) title = "Profile\ndeleted";
-      send({ event: "setTitle", context: ctx, payload: { title: wrap(title), target: 0 } });
+    setState(ctx, active);
+    if (show) {
+      const p = state && state.profiles.find(p => p.id === s.profileId);
+      setTitle(ctx, !s.profileId ? "Pick a\nprofile" : !state ? "App not\nrunning" : !p ? "Profile\ndeleted" : wrap(p.name));
     }
   }
+
+  function refreshVolume(ctx, k) {
+    const s = k.settings, o = output(s);
+    const name = s.label || (o ? shortName(o) : s.deviceName || "Sound output");
+    const pend = pending[ctx];
+    const value = o ? (pend && pend.shown != null ? pend.shown : o.volume) : null;
+    if (k.controller === "Encoder") {
+      send({ event: "setFeedback", context: ctx, payload: {
+        title: shorten(name, 18),
+        value: !state ? "App not running" : !o ? "Not connected" : o.muted ? "Muted" : value + "%",
+        indicator: { value: o ? value : 0, opacity: o && !o.muted ? 1 : 0.4 },
+      } });
+    } else {
+      setState(ctx, !!(o && o.muted));
+      if (s.showName !== false) setTitle(ctx, !state ? "App not\nrunning" : !o ? "Not\nconnected" : wrap(shorten(name, 18)) + "\n" + (o.muted ? "Muted" : value + "%"));
+    }
+  }
+
+  // Dials send many small turns; add them up and send one change every 50 ms.
+  function rotate(ctx, s, ticks) {
+    const o = output(s);
+    if (!o) { send({ event: "showAlert", context: ctx }); return; }
+    const step = Number(s.step) || 2;
+    const pend = pending[ctx] || (pending[ctx] = { ticks: 0, timer: null, shown: null });
+    pend.ticks += ticks;
+    const base = pend.shown != null ? pend.shown : o.volume;
+    pend.shown = Math.max(0, Math.min(100, base + ticks * step));
+    if (keys[ctx]) refreshVolume(ctx, keys[ctx]);
+    if (pend.timer) return;
+    pend.timer = setTimeout(() => {
+      const delta = pend.ticks * step;
+      pend.ticks = 0; pend.timer = null;
+      post("/volume?device=" + encodeURIComponent(o.id) + "&delta=" + delta, ctx)
+        .then(() => setTimeout(() => { if (!pending[ctx] || pending[ctx].ticks === 0) { delete pending[ctx]; if (keys[ctx]) refreshVolume(ctx, keys[ctx]); } }, 400));
+    }, 50);
+  }
+
+  function mute(ctx, s) {
+    const o = output(s);
+    if (!o) { send({ event: "showAlert", context: ctx }); return; }
+    post("/mute?device=" + encodeURIComponent(o.id) + "&on=toggle", ctx);
+  }
+
+  // "LG TV SSCR2 (NVIDIA High Definition Audio)" → "LG TV SSCR2". When several start the same way
+  // ("Speakers (3- Klipsch R-40PM)", "Speakers (Steam …)"), use what's in brackets: "Klipsch R-40PM".
+  function shortName(o) {
+    const base = o.name.split(" (")[0];
+    if (state.outputs.filter(x => x.name.split(" (")[0] === base).length < 2) return base;
+    const m = o.name.match(/\((?:\d+-\s*)?(.+)\)\s*$/);
+    return m ? m[1] : o.name;
+  }
+
+  function shorten(t, n) { return t.length <= n ? t : t.slice(0, n - 1) + "…"; }
 
   // Keys fit about 9 characters per line; break long names at a space.
   function wrap(t) {
@@ -105,19 +194,26 @@
 
   function refreshAll() { Object.keys(keys).forEach(refresh); }
 
-  function press(ctx, action, settings) {
-    let path;
-    if (action === RESCUE) path = "/rescue";
-    else if (action === SOUND) {
-      // Without a sound device for any screen there is nothing to follow: point the user at the app.
-      if (state && !state.soundReady) { send({ event: "showAlert", context: ctx }); return; }
-      path = "/sound-follow?on=toggle";
+  function press(ctx, action, s) {
+    switch (action) {
+      case RESCUE: post("/rescue", ctx); return;
+      case SOUND:
+        // Without a sound device for any screen there is nothing to follow: point the user at the app.
+        if (state && !state.soundReady) { send({ event: "showAlert", context: ctx }); return; }
+        post("/sound-follow?on=toggle", ctx);
+        return;
+      case WORKSPACE:
+        if (!s.workspaceId) { send({ event: "showAlert", context: ctx }); return; }
+        post("/workspace?id=" + encodeURIComponent(s.workspaceId), ctx);
+        return;
+      case TV:
+        if (state && !state.tv) { send({ event: "showAlert", context: ctx }); return; }
+        post("/tv?on=" + (s.mode || "toggle"), ctx);
+        return;
+      case VOLUME: mute(ctx, s); return;
     }
-    else if (settings.profileId) path = "/switch?id=" + encodeURIComponent(settings.profileId);
-    else { send({ event: "showAlert", context: ctx }); return; }
-    fetch(url(path), { method: "POST" })
-      .then(r => { if (!r.ok) throw new Error(r.status); })
-      .catch(() => send({ event: "showAlert", context: ctx }));
+    if (!s.profileId) { send({ event: "showAlert", context: ctx }); return; }
+    post("/switch?id=" + encodeURIComponent(s.profileId), ctx);
   }
 </script>
 </body>

@@ -89,7 +89,8 @@ public static class WindowLayouts
     static readonly HashSet<string> ShellClasses = new(StringComparer.Ordinal)
         { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow" };
 
-    static bool IsCandidate(IntPtr h, out string title)
+    /// <summary>A normal top-level window of another program, with a title, that the user can see.</summary>
+    internal static bool IsCandidate(IntPtr h, out string title)
     {
         title = "";
         if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) != IntPtr.Zero) return false;

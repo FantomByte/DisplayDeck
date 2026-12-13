@@ -13,26 +13,27 @@ namespace DisplayDeck.Integrations;
 ///   POST /switch?id=&lt;profile&gt;   switch profiles
 ///   POST /rescue   the rescue shortcut
 ///   POST /sound-follow?on=true|false|toggle   turn Sound follows the window on or off
+///   POST /workspace?id=&lt;workspace&gt;   open a workspace
+///   POST /tv?on=true|false|toggle   turn the TV on or off
+///   POST /volume?device=&lt;id|key|default&gt;&amp;set=50 or &amp;delta=-2   change a sound output's volume
+///   POST /mute?device=&lt;id|key|default&gt;&amp;on=true|false|toggle   mute a sound output
 /// </summary>
 public sealed class LocalApi : IDisposable
 {
     readonly int _port;
     readonly byte[] _token;
-    readonly Func<string, Task> _switch;
-    readonly Func<Task> _rescue;
-    readonly Func<bool?, Task> _soundFollow;
+    readonly Func<string, System.Collections.Specialized.NameValueCollection, Task<bool>> _run;
     readonly CancellationTokenSource _cts = new();
     readonly List<Stream> _listeners = new();
     TcpListener? _server;
     string _state = "{}";
 
-    public LocalApi(int port, string token, Func<string, Task> switchTo, Func<Task> rescue, Func<bool?, Task> soundFollow)
+    /// <param name="run">Runs a command (the path without "/", e.g. "switch") with the query; false if it's unknown.</param>
+    public LocalApi(int port, string token, Func<string, System.Collections.Specialized.NameValueCollection, Task<bool>> run)
     {
         _port = port;
         _token = Encoding.UTF8.GetBytes(token);
-        _switch = switchTo;
-        _rescue = rescue;
-        _soundFollow = soundFollow;
+        _run = run;
     }
 
     public bool Listening => _server is not null;
@@ -134,17 +135,10 @@ public sealed class LocalApi : IDisposable
                 case "/state":
                     await RespondAsync(stream, 200, _state, "application/json");
                     break;
-                case "/switch" when method == "POST" && !string.IsNullOrEmpty(query["id"]):
+                case var path when method == "POST" && path.Length > 1:
+                    // Answer first: a switch can take several seconds, and the plugin follows progress through /events.
                     await RespondAsync(stream, 204, "");
-                    await _switch(query["id"]!);
-                    break;
-                case "/sound-follow" when method == "POST":
-                    await RespondAsync(stream, 204, "");
-                    await _soundFollow(query["on"] switch { "true" or "1" or "on" => true, "false" or "0" or "off" => false, _ => null });
-                    break;
-                case "/rescue" when method == "POST":
-                    await RespondAsync(stream, 204, "");
-                    await _rescue();
+                    if (!await _run(path[1..], query)) Log.Warn($"Stream Deck connection: unknown command {path}.");
                     break;
                 default:
                     await RespondAsync(stream, 404, "Not found");

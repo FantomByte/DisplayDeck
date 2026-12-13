@@ -45,6 +45,14 @@ internal static class Program
         bool tray = first.Equals("--tray", StringComparison.OrdinalIgnoreCase);
         bool rescue = first.Equals("--rescue", StringComparison.OrdinalIgnoreCase);
 
+        // Workspaces and the TV need the running app (windows, pairing); pass them on.
+        if (first is "--workspace" or "--tv")
+        {
+            var arg = args.ElementAtOrDefault(1) ?? (first == "--tv" ? "toggle" : "");
+            if (isFirst) { Log.Error($"CLI: {first} needs DisplayDeck to be running."); return 1; }
+            return SendToRunning($"{first[2..]} {arg}") ? 0 : 1;
+        }
+
         if (!isFirst)
         {
             // Hand the request to the running instance.
@@ -101,7 +109,7 @@ internal static class Program
     {
         if (what is "--help" or "-h" or "/?")
         {
-            Console.WriteLine("DisplayDeck [--tray | <profile id or name> | --rescue | --list | --status | --audio]");
+            Console.WriteLine("DisplayDeck [--tray | <profile id or name> | --rescue | --workspace <id or name> | --tv on|off|toggle | --list | --status | --audio]");
             return 0;
         }
         if (what == "--audio")

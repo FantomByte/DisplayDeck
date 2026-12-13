@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 namespace DisplayDeck.Audio;
 
 public sealed record AudioDevice(string Id, string Name, bool IsDefault);
+public sealed record OutputState(string Key, string Id, string Name, int Volume, bool Muted, bool IsDefault);
 
 /// <summary>Lists playback devices and changes the Windows default output (Core Audio + the IPolicyConfig interface Windows' own sound settings use).</summary>
 public static class AudioDevices
@@ -97,6 +98,71 @@ public static class AudioDevices
             if (ok && percent > 0) v.SetMute(false, ref ctx);
         });
         return ok;
+    }
+
+    /// <summary>Every connected playback device with its volume, for Stream Deck dials and Home Assistant.</summary>
+    public static List<OutputState> GetOutputs()
+    {
+        var list = new List<OutputState>();
+        foreach (var d in GetPlaybackDevices())
+            if (GetLevel(d.Id) is { } l) list.Add(new OutputState(KeyOf(d.Id), d.Id, d.Name, l.Volume, l.Muted, d.IsDefault));
+        return list;
+    }
+
+    /// <summary>A short stable name for a device, safe in MQTT topics and entity IDs.</summary>
+    public static string KeyOf(string deviceId) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(deviceId)))[..10].ToLowerInvariant();
+
+    /// <summary>A device ID from an ID, a key from KeyOf, a name, or "default".</summary>
+    public static string? Resolve(string? device)
+    {
+        if (string.IsNullOrWhiteSpace(device) || device == "default") return GetDefault()?.Id;
+        var all = GetPlaybackDevices();
+        return (all.FirstOrDefault(d => d.Id == device)
+            ?? all.FirstOrDefault(d => KeyOf(d.Id) == device)
+            ?? all.FirstOrDefault(d => string.Equals(d.Name, device, StringComparison.OrdinalIgnoreCase)))?.Id;
+    }
+
+    /// <summary>Volume in percent and mute state of a playback device, or null if it can't be read.</summary>
+    public static (int Volume, bool Muted)? GetLevel(string id)
+    {
+        (int, bool)? result = null;
+        WithVolume(id, v =>
+        {
+            if (v.GetMasterVolumeLevelScalar(out var level) == 0 && v.GetMute(out var muted) == 0)
+                result = ((int)Math.Round(level * 100), muted);
+        });
+        return result;
+    }
+
+    /// <summary>Mutes or unmutes a playback device; null toggles it. Returns the new mute state, or null on failure.</summary>
+    public static bool? SetMute(string id, bool? mute)
+    {
+        bool? result = null;
+        WithVolume(id, v =>
+        {
+            if (v.GetMute(out var now) != 0) return;
+            var want = mute ?? !now;
+            var ctx = Guid.Empty;
+            if (v.SetMute(want, ref ctx) == 0) result = want;
+        });
+        return result;
+    }
+
+    /// <summary>Changes a playback device's volume by a number of percent (unmuting it when turned up).</summary>
+    public static int? ChangeVolume(string id, int delta)
+    {
+        int? result = null;
+        WithVolume(id, v =>
+        {
+            if (v.GetMasterVolumeLevelScalar(out var level) != 0) return;
+            var target = Math.Clamp((int)Math.Round(level * 100) + delta, 0, 100);
+            var ctx = Guid.Empty;
+            if (v.SetMasterVolumeLevelScalar(target / 100f, ref ctx) != 0) return;
+            if (delta > 0) v.SetMute(false, ref ctx);
+            result = target;
+        });
+        return result;
     }
 
     static void WithVolume(string id, Action<IAudioEndpointVolume> action)

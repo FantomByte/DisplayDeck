@@ -1,0 +1,31 @@
+<Page
+    x:Class="DisplayDeck.UI.Pages.WorkspacesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="Workspaces">
+    <StackPanel Style="{StaticResource PageRoot}">
+        <TextBlock Style="{StaticResource PageHeader}" Text="Workspaces" />
+        <TextBlock Style="{StaticResource CardDescription}" FontSize="14" TextWrapping="Wrap" Margin="1,0,0,4"
+                   Text="A workspace is a set of programs, each put on a screen in a set place. Opening it starts the programs that aren't running and moves their windows. Open one with a hotkey, from Stream Deck or Home Assistant, or automatically after switching to a profile." />
+
+        <ui:CardControl Icon="{ui:SymbolIcon Camera24}" Margin="0,12,0,0">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Save your open windows as a workspace" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap"
+                               Text="Arrange your programs first. The workspace remembers each program, its screen and its place. Remove the ones you don't want afterwards." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <StackPanel Orientation="Horizontal">
+                <ui:Button Content="New empty" Icon="{ui:SymbolIcon Add24}" Margin="0,0,8,0" Click="NewEmpty_Click" />
+                <ui:Button Content="Save open windows" Icon="{ui:SymbolIcon Camera24}" Appearance="Primary" Click="Capture_Click" />
+            </StackPanel>
+        </ui:CardControl>
+
+        <TextBlock Style="{StaticResource SectionHeader}" Text="Your workspaces" />
+        <StackPanel x:Name="List" />
+        <TextBlock x:Name="EmptyText" Style="{StaticResource CardDescription}" Margin="2,4,0,0" Visibility="Collapsed"
+                   Text="No workspaces yet." />
+    </StackPanel>
+</Page>

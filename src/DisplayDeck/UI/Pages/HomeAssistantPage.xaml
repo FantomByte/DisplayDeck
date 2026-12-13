@@ -11,7 +11,7 @@
             <ui:CardControl.Header>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Style="{StaticResource CardTitle}" Text="Connect to Home Assistant" />
-                    <TextBlock Style="{StaticResource CardDescription}" Text="Adds this PC to Home Assistant over MQTT, with a profile picker and a button for each profile." />
+                    <TextBlock Style="{StaticResource CardDescription}" Text="Adds this PC to Home Assistant over MQTT, with a profile picker, a button for each profile and the same controls as the Stream Deck plugin." />
                 </StackPanel>
             </ui:CardControl.Header>
             <ui:ToggleSwitch x:Name="EnabledSwitch" Click="Enabled_Click" />

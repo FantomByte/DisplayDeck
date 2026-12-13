@@ -1,0 +1,79 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please check the [open issues](../issues) first.
+        **Before pasting logs or settings, remove anything personal**: passwords, tokens, IP addresses you'd rather not share, and your user name in paths.
+
+  - type: input
+    id: version
+    attributes:
+      label: DisplayDeck version
+      description: Settings › About
+      placeholder: "0.8.0"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win+R, type `winver`
+      placeholder: "Windows 11 24H2 (26100)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Switching displays
+        - HDR, scale, brightness or input
+        - Sound (output, volume, microphone, Sound follows the window)
+        - TV on/off
+        - Workspaces
+        - Hotkeys
+        - Stream Deck plugin
+        - Home Assistant / MQTT
+        - Updates
+        - Settings window or tray
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Switch to profile "TV only" with the hotkey
+        2. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Screens (models, how they're connected), GPU, TV model, Stream Deck model, anything else relevant. `DisplayDeck.exe --status` lists your screens.
+      render: text
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The relevant part of `switcher.log` (next to the exe, or in `%APPDATA%\DisplayDeck`), from around when it happened.
+      render: text

@@ -1,6 +1,6 @@
 {
   "Name": "DisplayDeck",
-  "Description": "Switch display profiles from DisplayDeck. The key for the active profile lights up.",
+  "Description": "Switch display profiles, open workspaces, turn the TV on and off and control each sound output (Stream Deck+ dials) from DisplayDeck.",
   "Author": "FantomByte",
   "URL": "https://github.com/FantomByte/DisplayDeck",
   "Version": "__VERSION__",
@@ -51,6 +51,51 @@
       "Controllers": ["Keypad"],
       "States": [
         { "Image": "images/key-rescue", "TitleAlignment": "bottom", "FontSize": 10 }
+      ]
+    },
+    {
+      "UUID": "com.fantombyte.displayprofiles.workspace",
+      "Name": "Open workspace",
+      "Tooltip": "Open a workspace: start its programs and put each on its screen.",
+      "Icon": "images/workspace-action",
+      "PropertyInspectorPath": "pi.html",
+      "SupportedInMultiActions": true,
+      "Controllers": ["Keypad"],
+      "States": [
+        { "Image": "images/key-workspace", "TitleAlignment": "bottom", "FontSize": 10 }
+      ]
+    },
+    {
+      "UUID": "com.fantombyte.displayprofiles.tv",
+      "Name": "TV power",
+      "Tooltip": "Turn the TV on or off. Lit while it is on.",
+      "Icon": "images/tv-action",
+      "PropertyInspectorPath": "pi.html",
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "Controllers": ["Keypad"],
+      "States": [
+        { "Image": "images/key-tv-off", "TitleAlignment": "bottom", "FontSize": 10, "Name": "Off" },
+        { "Image": "images/key-tv-on", "TitleAlignment": "bottom", "FontSize": 10, "Name": "On" }
+      ]
+    },
+    {
+      "UUID": "com.fantombyte.displayprofiles.volume",
+      "Name": "Volume",
+      "Tooltip": "Volume of one sound output. On a Stream Deck+ dial: turn for volume, push to mute. On a key: press to mute.",
+      "Icon": "images/volume-action",
+      "PropertyInspectorPath": "pi.html",
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "Controllers": ["Encoder", "Keypad"],
+      "Encoder": {
+        "layout": "$B1",
+        "Icon": "images/volume-dial",
+        "TriggerDescription": { "Rotate": "Volume", "Push": "Mute", "Touch": "Mute" }
+      },
+      "States": [
+        { "Image": "images/key-volume", "TitleAlignment": "bottom", "FontSize": 10, "Name": "Sound on" },
+        { "Image": "images/key-volume-muted", "TitleAlignment": "bottom", "FontSize": 10, "Name": "Muted" }
       ]
     }
   ]

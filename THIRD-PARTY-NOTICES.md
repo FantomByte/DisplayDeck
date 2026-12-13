@@ -8,6 +8,10 @@ This project's own code is licensed under the GNU General Public License v3.0 (s
 | [MQTTnet](https://github.com/dotnet/MQTTnet) | Copyright (c) .NET Foundation and Contributors | MIT |
 | [.NET runtime, WPF and Windows Forms](https://github.com/dotnet) (including System.Security.Cryptography.ProtectedData) | Copyright (c) .NET Foundation and Contributors / Microsoft Corporation | MIT |
 
+## LG webOS registration manifest
+
+`src/DisplayDeck/Integrations/TvPower.cs` contains the client registration message (LG's signed remote-app manifest) that LG webOS TVs expect before accepting commands. It is taken from [aiowebostv](https://github.com/home-assistant-libs/aiowebostv) (`handshake.py`), Copyright the aiowebostv authors, licensed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0). It is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+
 ## MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

@@ -59,6 +59,12 @@ public sealed class Profile
     /// <summary>Switch back to the previous profile once all of AutoSwitchPrograms have closed.</summary>
     public bool AutoSwitchBack { get; set; } = true;
 
+    /// <summary>TV power when switching to this profile: "on" (before the screens change), "off" (after) or null to leave it.</summary>
+    public string? TvPower { get; set; }
+
+    /// <summary>Workspace to open after switching to this profile; null opens none.</summary>
+    public string? WorkspaceId { get; set; }
+
     /// <summary>"eldenring.exe", "C:\Games\x.exe" or "\"…\"" → "eldenring".</summary>
     public static string ProgramName(string s) => Path.GetFileNameWithoutExtension(s.Trim().Trim('"').Trim());
 }
@@ -132,6 +138,23 @@ public sealed class AppConfig
     /// <summary>Sound device for each screen, by monitor hardware ID. Screens not listed use the default output.</summary>
     public List<ScreenSound> ScreenSounds { get; set; } = new();
 
+    /// <summary>The TV this app turns on and off; null if none is set up.</summary>
+    public TvSettings? Tv { get; set; }
+
+    /// <summary>Named sets of programs, each opened and placed on a given screen.</summary>
+    public List<Workspace> Workspaces { get; set; } = new();
+
+    public Workspace? FindWorkspace(string idOrName) =>
+        Workspaces.FirstOrDefault(w => string.Equals(w.Id, idOrName, StringComparison.OrdinalIgnoreCase))
+        ?? Workspaces.FirstOrDefault(w => string.Equals(w.Name, idOrName, StringComparison.OrdinalIgnoreCase));
+
+    public string UniqueWorkspaceId(string name)
+    {
+        var baseId = Slugify(name); var id = baseId; int n = 2;
+        while (Workspaces.Any(w => string.Equals(w.Id, id, StringComparison.OrdinalIgnoreCase))) id = $"{baseId}-{n++}";
+        return id;
+    }
+
     public static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
@@ -196,6 +219,67 @@ public sealed class AppConfig
         while (Profiles.Any(p => p != except && string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase))) id = $"{baseId}-{n++}";
         return id;
     }
+}
+
+/// <summary>A TV turned on with Wake-on-LAN and off over its network control connection (LG webOS).</summary>
+public sealed class TvSettings
+{
+    public string Name { get; set; } = "TV";
+    /// <summary>IP address or host name.</summary>
+    public string Host { get; set; } = "";
+    /// <summary>Network (MAC) address, for Wake-on-LAN.</summary>
+    public string? Mac { get; set; }
+    /// <summary>Monitor hardware ID of the TV (e.g. GSMC0C8), so the app knows when its screen has come up.</summary>
+    public string? HardwareId { get; set; }
+    /// <summary>Key the TV gave when pairing, encrypted with Windows DPAPI for the current user.</summary>
+    public string? ProtectedClientKey { get; set; }
+
+    [JsonIgnore]
+    public string? ClientKey
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(ProtectedClientKey)) return null;
+            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(ProtectedClientKey), Entropy, DataProtectionScope.CurrentUser)); }
+            catch { return null; }
+        }
+        set => ProtectedClientKey = string.IsNullOrEmpty(value) ? null :
+            Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), Entropy, DataProtectionScope.CurrentUser));
+    }
+
+    static readonly byte[] Entropy = Encoding.UTF8.GetBytes("DisplayDeck.tv");
+}
+
+/// <summary>A named set of programs, each opened if needed and placed on a screen.</summary>
+public sealed class Workspace
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Hotkey { get; set; }
+    public List<WorkspaceApp> Apps { get; set; } = new();
+}
+
+public sealed class WorkspaceApp
+{
+    /// <summary>Program to start if it isn't running: a path, shortcut or URL, optionally with arguments.</summary>
+    public string Command { get; set; } = "";
+    /// <summary>Process name (without .exe) to look for; empty uses the program's file name.</summary>
+    public string? ProcessName { get; set; }
+    /// <summary>Only windows whose title contains this, for programs with several windows.</summary>
+    public string? TitleContains { get; set; }
+    /// <summary>Monitor hardware ID of the screen to put it on; null keeps the screen it's on.</summary>
+    public string? Screen { get; set; }
+    public string? ScreenName { get; set; }
+    /// <summary>Maximized, Left, Right, Top, Bottom, LeftThird, CenterThird, RightThird, Center or Custom.</summary>
+    public string Placement { get; set; } = "Maximized";
+    /// <summary>For Custom: position and size as a percentage of the screen's work area.</summary>
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Width { get; set; } = 100;
+    public double Height { get; set; } = 100;
+
+    [JsonIgnore] public string EffectiveProcessName =>
+        !string.IsNullOrWhiteSpace(ProcessName) ? ProcessName.Trim() : Switching.ProgramRunner.ProgramNameOf(Command) ?? "";
 }
 
 /// <summary>The sound device that plays a program's sound while its window is on this screen.</summary>

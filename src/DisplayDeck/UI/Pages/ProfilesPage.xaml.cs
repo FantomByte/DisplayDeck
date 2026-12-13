@@ -227,6 +227,27 @@ public partial class ProfilesPage : Page
         root.Children.Add(SettingRow(SymbolRegular.Mic24, "Microphone",
             "The default microphone after switching, for example your headset at the desk.", micBox));
 
+        // ----- TV and workspace -----
+        root.Children.Add(Divider());
+        (string? Key, string Name)[] tvOptions = [(null, "Leave it"), ("on", "Turn on first"), ("off", "Turn off")];
+        var tvBox = Combo(tvOptions.Select(o => o.Name), Math.Max(0, Array.FindIndex(tvOptions, o => o.Key == p.TvPower)),
+            i => App.Update(c => c.Find(p.Id)!.TvPower = tvOptions[i].Key));
+        tvBox.MinWidth = 300;
+        tvBox.IsEnabled = App.TvConfigured || p.TvPower is not null;
+        root.Children.Add(SettingRow(SymbolRegular.Tv24, "TV",
+            App.TvConfigured
+                ? $"Turn {App.Config.Tv!.Name} on before switching to this profile (switching waits for it), or off afterwards."
+                : "Set up your TV on the TV page first.", tvBox));
+
+        var wsNames = new List<string> { "None" };
+        var wsIds = new List<string?> { null };
+        foreach (var w in App.Config.Workspaces) { wsNames.Add(w.Name); wsIds.Add(w.Id); }
+        if (p.WorkspaceId is not null && !wsIds.Contains(p.WorkspaceId)) { wsNames.Add($"{p.WorkspaceId} (deleted)"); wsIds.Add(p.WorkspaceId); }
+        var wsBox = Combo(wsNames, Math.Max(0, wsIds.IndexOf(p.WorkspaceId)), i => App.Update(c => c.Find(p.Id)!.WorkspaceId = wsIds[i]));
+        wsBox.MinWidth = 300;
+        root.Children.Add(SettingRow(SymbolRegular.Apps24, "Open a workspace",
+            App.Config.Workspaces.Count > 0 ? "After switching, open these programs and put them on their screens." : "Create workspaces on the Workspaces page.", wsBox));
+
         // ----- programs -----
         root.Children.Add(Divider());
         var start = CommandBox(p.StartCommand, "Program, shortcut or URL", v => App.Update(c => c.Find(p.Id)!.StartCommand = v));
@@ -291,7 +312,7 @@ public partial class ProfilesPage : Page
 
     static Separator Divider() => new() { Margin = new Thickness(-40, 12, 0, 12), Opacity = 0.6 };
 
-    static Grid SettingRow(SymbolRegular icon, string title, string description, FrameworkElement control, bool stacked = false)
+    internal static Grid SettingRow(SymbolRegular icon, string title, string description, FrameworkElement control, bool stacked = false)
     {
         var g = new Grid();
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

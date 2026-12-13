@@ -31,7 +31,10 @@ public partial class HomeAssistantPage : Page
         var node = m.EffectiveNodeId;
         DeviceTitle.Text = $"{Environment.MachineName} Displays";
         DeviceDescription.Text = $"select.{node}_displays_display_profile picks a profile and shows the active one. " +
-                                 $"Each profile also gets a button, such as button.{node}_displays_<profile name>.";
+                                 $"Each profile also gets a button, such as button.{node}_displays_<profile name>.\n" +
+                                 "Matching the Stream Deck keys, there's also a Rescue button, a Sound follows the window switch, a button for each workspace, " +
+                                 "a power switch for your TV (once it's set up), and a volume slider and mute switch for each sound output.";
+        DeviceDescription.TextWrapping = TextWrapping.Wrap;
         ShowStatus();
     }
 

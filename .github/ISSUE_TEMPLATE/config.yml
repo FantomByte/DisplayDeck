@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Read the README
+    url: https://github.com/FantomByte/DisplayDeck#readme
+    about: Setup, profile options, Home Assistant, Stream Deck and the command line are explained there.

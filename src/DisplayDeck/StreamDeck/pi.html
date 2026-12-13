@@ -6,18 +6,45 @@
     body { margin: 0; padding: 8px 10px; background: #2d2d2d; color: #d8d8d8; font: 9pt "Segoe UI", sans-serif; }
     .row { display: flex; align-items: center; margin: 6px 0; }
     .row label { width: 92px; flex: none; color: #969696; }
-    select { flex: 1; background: #3d3d3d; color: #d8d8d8; border: none; border-radius: 3px; height: 26px; padding: 0 6px; font: inherit; }
+    select, input[type=text] { flex: 1; background: #3d3d3d; color: #d8d8d8; border: none; border-radius: 3px; height: 26px; padding: 0 6px; font: inherit; box-sizing: border-box; }
     input[type=checkbox] { margin: 0 6px 0 0; }
     .note { color: #969696; margin: 8px 0 0 92px; line-height: 1.4; }
     .warn { color: #e0a84a; }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
-  <div class="row" id="profileRow">
+  <div class="row hidden" id="profileRow">
     <label for="profile">Profile</label>
     <select id="profile"><option value="">Loading…</option></select>
   </div>
-  <div class="row">
+  <div class="row hidden" id="workspaceRow">
+    <label for="workspace">Workspace</label>
+    <select id="workspace"><option value="">Loading…</option></select>
+  </div>
+  <div class="row hidden" id="modeRow">
+    <label for="mode">Pressing</label>
+    <select id="mode">
+      <option value="toggle">Turns the TV on or off</option>
+      <option value="on">Turns the TV on</option>
+      <option value="off">Turns the TV off</option>
+    </select>
+  </div>
+  <div class="row hidden" id="deviceRow">
+    <label for="device">Sound output</label>
+    <select id="device"><option value="default">Loading…</option></select>
+  </div>
+  <div class="row hidden" id="stepRow">
+    <label for="step">Each click</label>
+    <select id="step">
+      <option value="1">1%</option><option value="2">2%</option><option value="5">5%</option><option value="10">10%</option>
+    </select>
+  </div>
+  <div class="row hidden" id="labelRow">
+    <label for="label">Label</label>
+    <input type="text" id="label" placeholder="The device's name" />
+  </div>
+  <div class="row" id="showRow">
     <label></label>
     <input type="checkbox" id="showName" /><span id="nameLabel">Show the profile name on the key</span>
   </div>
@@ -27,6 +54,20 @@
   "use strict";
   let ws = null, uuid = null, action = null, settings = {};
   const $ = id => document.getElementById(id);
+  const kind = () => action.slice(action.lastIndexOf(".") + 1);
+
+  const notes = {
+    switch: "The key lights up while this profile is active, however it was switched.",
+    rescue: "Goes back to the rescue profile set in the app (Settings › General), without asking to keep it. If that fails, every screen is turned on.",
+    soundfollow: "Turns Sound follows the window on or off. The key lights up while it is on. Choose which screen gets which sound device in the app (Settings › General).",
+    workspace: "Opens the programs of this workspace and puts each on its screen. Create workspaces in the app (Settings › Workspaces).",
+    tv: "The key lights up while the TV is on. Set up the TV in the app (Settings › TV).",
+    volume: "On a Stream Deck+ dial: turn to change the volume, push or tap the screen to mute. On a key: press to mute. Each dial controls its own sound output, so you can set several devices side by side.",
+  };
+  const labels = {
+    switch: "Show the profile name on the key", rescue: "Show Rescue on the key", soundfollow: "Show on or off on the key",
+    workspace: "Show the workspace name on the key", tv: "Show the TV's name and state on the key", volume: "Show the name and volume on the key",
+  };
 
   // Called by Stream Deck when the settings panel opens.
   function connectElgatoStreamDeckSocket(port, inUuid, registerEvent, info, actionInfo) {
@@ -34,46 +75,73 @@
     const a = JSON.parse(actionInfo);
     action = a.action;
     settings = (a.payload && a.payload.settings) || {};
+    const k = kind();
+    $("profileRow").classList.toggle("hidden", k !== "switch");
+    $("workspaceRow").classList.toggle("hidden", k !== "workspace");
+    $("modeRow").classList.toggle("hidden", k !== "tv");
+    for (const r of ["deviceRow", "stepRow", "labelRow"]) $(r).classList.toggle("hidden", k !== "volume");
     $("showName").checked = settings.showName !== false;
-    const rescue = action.endsWith(".rescue"), sound = action.endsWith(".soundfollow");
-    $("profileRow").style.display = rescue || sound ? "none" : "flex";
-    $("nameLabel").textContent = sound ? "Show on or off on the key" : rescue ? "Show Rescue on the key" : "Show the profile name on the key";
-    $("note").textContent = rescue
-      ? "Goes back to the rescue profile set in the app (Settings › General), without asking to keep it. If that fails, every screen is turned on."
-      : sound
-      ? "Turns Sound follows the window on or off. The key lights up while it is on. Choose which screen gets which sound device in the app (Settings › General)."
-      : "The key lights up while this profile is active, however it was switched.";
+    $("nameLabel").textContent = labels[k] || labels.switch;
+    $("note").textContent = notes[k] || "";
+    $("mode").value = settings.mode || "toggle";
+    $("step").value = String(settings.step || 2);
+    $("label").value = settings.label || "";
 
     ws = new WebSocket("ws://127.0.0.1:" + port);
     ws.onopen = () => {
       ws.send(JSON.stringify({ event: registerEvent, uuid }));
-      ws.send(JSON.stringify({ event: "sendToPlugin", action, context: uuid, payload: { want: "profiles" } }));
+      ws.send(JSON.stringify({ event: "sendToPlugin", action, context: uuid, payload: { want: "lists" } }));
     };
     ws.onmessage = e => {
       const m = JSON.parse(e.data);
-      if (m.event === "sendToPropertyInspector") fill(m.payload.profiles);
+      if (m.event === "sendToPropertyInspector") fill(m.payload);
       if (m.event === "didReceiveSettings") settings = m.payload.settings || {};
     };
   }
 
-  function fill(profiles) {
-    const sel = $("profile");
-    sel.innerHTML = "";
-    if (!profiles) {
-      sel.add(new Option("Start the app first", ""));
+  function fill(d) {
+    if (!d.running) {
+      for (const id of ["profile", "workspace", "device"]) { $(id).innerHTML = ""; $(id).add(new Option("Start the app first", "")); }
       $("note").innerHTML = '<span class="warn">DisplayDeck isn\'t running, or the plugin was installed for another copy. Start the app, or reinstall the plugin from its Stream Deck page.</span>';
       return;
     }
-    sel.add(new Option("Choose a profile…", ""));
-    for (const p of profiles) sel.add(new Option(p.hotkey ? p.name + "   (" + p.hotkey + ")" : p.name, p.id));
-    sel.value = settings.profileId || "";
+    const prof = $("profile");
+    prof.innerHTML = "";
+    prof.add(new Option("Choose a profile…", ""));
+    for (const p of d.profiles) prof.add(new Option(p.hotkey ? p.name + "   (" + p.hotkey + ")" : p.name, p.id));
+    prof.value = settings.profileId || "";
+
+    const wsel = $("workspace");
+    wsel.innerHTML = "";
+    wsel.add(new Option(d.workspaces.length ? "Choose a workspace…" : "No workspaces yet", ""));
+    for (const w of d.workspaces) wsel.add(new Option(w.name, w.id));
+    wsel.value = settings.workspaceId || "";
+
+    const dev = $("device");
+    dev.innerHTML = "";
+    dev.add(new Option("Default output (follows Windows)", "default"));
+    for (const o of d.outputs) dev.add(new Option(o.name, o.key));
+    if (settings.device && settings.device !== "default" && !d.outputs.some(o => o.key === settings.device))
+      dev.add(new Option((settings.deviceName || "Saved device") + " (not connected)", settings.device));
+    dev.value = settings.device || "default";
+    dev._outputs = d.outputs;
+
+    if (kind() === "tv" && !d.tv) $("note").innerHTML = '<span class="warn">No TV is set up. Set it up in the app (Settings › TV).</span>';
   }
 
-  function save() {
-    ws.send(JSON.stringify({ event: "setSettings", context: uuid, payload: settings }));
-  }
+  function save() { ws.send(JSON.stringify({ event: "setSettings", context: uuid, payload: settings })); }
 
   $("profile").addEventListener("change", e => { settings.profileId = e.target.value || undefined; save(); });
+  $("workspace").addEventListener("change", e => { settings.workspaceId = e.target.value || undefined; save(); });
+  $("mode").addEventListener("change", e => { settings.mode = e.target.value; save(); });
+  $("step").addEventListener("change", e => { settings.step = Number(e.target.value); save(); });
+  $("label").addEventListener("change", e => { settings.label = e.target.value.trim() || undefined; save(); });
+  $("device").addEventListener("change", e => {
+    settings.device = e.target.value;
+    const o = (e.target._outputs || []).find(o => o.key === e.target.value);
+    settings.deviceName = o ? o.name : undefined;
+    save();
+  });
   $("showName").addEventListener("change", e => { settings.showName = e.target.checked; save(); });
 </script>
 </body>
