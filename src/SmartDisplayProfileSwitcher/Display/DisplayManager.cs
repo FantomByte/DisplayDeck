@@ -5,7 +5,7 @@ namespace SmartDisplayProfileSwitcher.Display;
 
 public sealed record MonitorInfo(
     string HardwareId, string DevicePath, string FriendlyName, bool Active,
-    int X, int Y, int Width, int Height, double RefreshHz, string? GdiName)
+    int X, int Y, int Width, int Height, double RefreshHz, string? GdiName, bool HdrSupported = false, bool HdrEnabled = false)
 {
     public string DisplayName => string.IsNullOrWhiteSpace(FriendlyName) ? HardwareId : $"{FriendlyName} ({HardwareId})";
 }
@@ -36,7 +36,7 @@ public static class DisplayManager
             bool active = (p.flags & PATH_ACTIVE) != 0;
             if (byPath.TryGetValue(tn.Value.devicePath, out var existing) && (existing.Active || !active)) continue;
 
-            int x = 0, y = 0, w = 0, h = 0; double hz = 0; string? gdi = null;
+            int x = 0, y = 0, w = 0, h = 0; double hz = 0; string? gdi = null; bool hdrOk = false, hdrOn = false;
             if (active)
             {
                 if (p.sourceInfo.modeInfoIdx != INVALID)
@@ -50,8 +50,9 @@ public static class DisplayManager
                     if (v.Den != 0) hz = Math.Round((double)v.Num / v.Den, 2);
                 }
                 gdi = SourceGdiName(p.sourceInfo.adapterId, p.sourceInfo.id);
+                (hdrOk, hdrOn) = GetHdr(p.targetInfo.adapterId, p.targetInfo.id);
             }
-            byPath[tn.Value.devicePath] = new MonitorInfo(hw, tn.Value.devicePath, tn.Value.friendlyName ?? "", active, x, y, w, h, hz, gdi);
+            byPath[tn.Value.devicePath] = new MonitorInfo(hw, tn.Value.devicePath, tn.Value.friendlyName ?? "", active, x, y, w, h, hz, gdi, hdrOk, hdrOn);
         }
         return byPath.Values.OrderByDescending(m => m.Active).ThenBy(m => m.X).ToList();
     }
@@ -91,6 +92,7 @@ public static class DisplayManager
             X = m.X, Y = m.Y, Width = m.Width, Height = m.Height,
             RefreshHz = (int)Math.Round(m.RefreshHz),
             Primary = m.X == 0 && m.Y == 0,
+            Hdr = m.HdrSupported ? m.HdrEnabled : null,
         }).ToList();
     }
 
@@ -117,6 +119,7 @@ public static class DisplayManager
         SetPositions(layout);
         Thread.Sleep(600);
         FixRefreshRates(layout);
+        ApplyHdr(layout);
         Log.Info($"Applied profile '{profile.Name}'.");
     }
 
@@ -179,6 +182,31 @@ public static class DisplayManager
             }
         }
         Check(SetDisplayConfig((uint)paths.Length, paths, (uint)modes.Length, modes, SDC_APPLY | SDC_USE_SUPPLIED | SDC_ALLOW_CHANGES | SDC_SAVE), "SetDisplayConfig (layout)");
+    }
+
+    static void ApplyHdr(List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> layout)
+    {
+        if (!layout.Any(l => l.entry.Hdr.HasValue)) return;
+        var want = layout.Where(l => l.entry.Hdr.HasValue).ToDictionary(l => l.mon.DevicePath, l => l.entry.Hdr!.Value, StringComparer.OrdinalIgnoreCase);
+        // A monitor that was just turned on can take a moment before it reports HDR support.
+        for (int attempt = 0; attempt < 6 && want.Count > 0; attempt++)
+        {
+            if (attempt > 0) Thread.Sleep(500);
+            var (paths, _) = Query(QDC_ONLY_ACTIVE_PATHS);
+            foreach (var p in paths)
+            {
+                var tn = TargetName(p.targetInfo.adapterId, p.targetInfo.id);
+                if (tn is null || !want.TryGetValue(tn.Value.devicePath, out var on)) continue;
+                var (supported, enabled) = GetHdr(p.targetInfo.adapterId, p.targetInfo.id);
+                if (!supported) continue;
+                if (enabled != on)
+                {
+                    bool ok = SetHdr(p.targetInfo.adapterId, p.targetInfo.id, on);
+                    Log.Info($"HDR {HardwareIdFromPath(tn.Value.devicePath)}: {(on ? "on" : "off")}{(ok ? "" : " (failed)")}");
+                }
+                want.Remove(tn.Value.devicePath);
+            }
+        }
     }
 
     static void FixRefreshRates(List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> layout)

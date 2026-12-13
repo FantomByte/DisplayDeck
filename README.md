@@ -29,6 +29,18 @@ To change a profile later, arrange the screens and use **Update from current lay
 
 > **Headless tip:** in a profile with only the virtual display, all physical screens go dark. Give your "normal" profile a hotkey so you can get back without a screen, or switch back from Home Assistant.
 
+## Profile options
+
+Expand a profile on the **Profiles** page to change, without making a new profile:
+
+- **HDR** per screen: turn it on, off, or leave it as it is.
+- **Sound output**: the playback device to switch to, for example the TV's HDMI audio for *TV only* and your speakers for the desk.
+- **Programs**: something to run when switching to the profile (for example `steam://open/bigpicture`) and something to run when switching away (`steam://close/bigpicture`). **Use Steam Big Picture** fills both in. Alternatively, have the app close the program it started.
+- **Ask to keep this layout**: after a switch from a hotkey, the tray or Settings, a countdown goes back to the previous layout (screens, sound and programs) unless you click *Keep changes*, so a layout you can't see never leaves you stuck. Turn it off for layouts you don't watch from the desk, such as the virtual display. **Settings › General** sets when it asks (never, local switches only, or always) and for how long.
+
+## Updates
+
+The app checks GitHub for a new release twice a day and shows a notification. **Settings › About** shows what's new and installs the update with one click: it downloads the release, replaces the exe and restarts. Turn the automatic check off on the same page.
 ## Home Assistant
 
 1. In Home Assistant, create a user for the app (Settings › People › Users). With the Mosquitto broker app, Home Assistant users work as MQTT logins.
@@ -62,6 +74,7 @@ MQTT topics (node ID defaults to the lowercase computer name):
 SmartDisplayProfileSwitcher.exe                 start in the tray (or open Settings if already running)
 SmartDisplayProfileSwitcher.exe <profile>       switch by id or name (handled by the running app if there is one)
 SmartDisplayProfileSwitcher.exe --list          list profiles, * marks the active one
+SmartDisplayProfileSwitcher.exe --audio         list sound output devices
 SmartDisplayProfileSwitcher.exe --status        list monitors and their current state
 ```
 

@@ -27,6 +27,39 @@
             <ui:ToggleSwitch x:Name="NotifySwitch" Click="Notify_Click" />
         </ui:CardControl>
 
+        <ui:CardExpander Icon="{ui:SymbolIcon ArrowUndo24}" Margin="0,4,0,0" IsExpanded="False">
+            <ui:CardExpander.Header>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource CardTitle}" Text="Ask to keep a new layout" />
+                        <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="After switching, go back to the previous layout unless you confirm, in case the screens you need end up dark." />
+                    </StackPanel>
+                    <ComboBox x:Name="ConfirmBox" Grid.Column="1" Margin="16,0,8,0" MinWidth="250" SelectionChanged="Confirm_SelectionChanged">
+                        <ComboBoxItem Content="Off" Tag="Off" />
+                        <ComboBoxItem Content="For hotkeys, tray and Settings" Tag="Local" />
+                        <ComboBoxItem Content="Always, including remote switches" Tag="Always" />
+                    </ComboBox>
+                </Grid>
+            </ui:CardExpander.Header>
+            <StackPanel Margin="40,0,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource CardTitle}" Text="Seconds before going back" />
+                        <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="Switches from Home Assistant and the command line (Stream Deck, Apollo) only ask when set to Always, since nobody may be at the PC. Each profile can opt out on the Profiles page." />
+                    </StackPanel>
+                    <ui:NumberBox x:Name="ConfirmSecondsBox" Grid.Column="1" Width="130" Margin="16,0,8,0" Minimum="5" Maximum="120" MaxDecimalPlaces="0" ValueChanged="ConfirmSeconds_ValueChanged" />
+                </Grid>
+            </StackPanel>
+        </ui:CardExpander>
+
         <ui:CardControl Icon="{ui:SymbolIcon Clock24}" Margin="0,4,0,0">
             <ui:CardControl.Header>
                 <StackPanel VerticalAlignment="Center">

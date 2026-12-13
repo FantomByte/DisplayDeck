@@ -24,13 +24,46 @@
             </StackPanel>
         </ui:CardAction>
 
+        <TextBlock Style="{StaticResource SectionHeader}" Text="Updates" />
+        <ui:CardControl x:Name="UpdateCard" Icon="{ui:SymbolIcon ArrowDownload24}" Visibility="Collapsed" Margin="0,0,0,4">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="UpdateTitle" Style="{StaticResource CardTitle}" FontWeight="SemiBold" />
+                    <TextBlock x:Name="UpdateNotes" Style="{StaticResource CardDescription}" TextWrapping="Wrap" MaxHeight="60" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <StackPanel Orientation="Horizontal" Margin="16,0,0,0">
+                <ui:Button x:Name="InstallButton" Content="Install and restart" Appearance="Primary" Click="Install_Click" />
+                <ui:Button Content="What's new" Margin="8,0,0,0" Click="Notes_Click" />
+                <ui:Button Content="Skip" Appearance="Transparent" Margin="4,0,0,0" Click="Skip_Click" />
+            </StackPanel>
+        </ui:CardControl>
+        <ui:CardControl Icon="{ui:SymbolIcon ArrowSync24}">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Check for updates" />
+                    <TextBlock x:Name="UpdateStatus" Style="{StaticResource CardDescription}" TextWrapping="Wrap" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:Button x:Name="CheckButton" Content="Check now" Margin="16,0,0,0" Click="Check_Click" />
+        </ui:CardControl>
+        <ui:CardControl Icon="{ui:SymbolIcon Clock24}" Margin="0,4,0,0">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Check automatically" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="Looks for new releases on GitHub twice a day and shows a notification. Nothing is installed without asking." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch x:Name="AutoCheckSwitch" Click="AutoCheck_Click" />
+        </ui:CardControl>
+
         <TextBlock Style="{StaticResource SectionHeader}" Text="Command line" />
         <ui:CardControl Icon="{ui:SymbolIcon Code24}">
             <ui:CardControl.Header>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Style="{StaticResource CardTitle}" Text="Use from scripts, Stream Deck or shortcuts" />
                     <TextBlock Style="{StaticResource CardDescription}" FontFamily="Cascadia Mono, Consolas" Margin="0,6,0,0"
-                               Text="SmartDisplayProfileSwitcher.exe &lt;profile&gt;   switch by id or name&#x0a;SmartDisplayProfileSwitcher.exe --list      list profiles&#x0a;SmartDisplayProfileSwitcher.exe --status    list monitors" />
+                               Text="SmartDisplayProfileSwitcher.exe &lt;profile&gt;   switch by id or name&#x0a;SmartDisplayProfileSwitcher.exe --list      list profiles&#x0a;SmartDisplayProfileSwitcher.exe --status    list monitors&#x0a;SmartDisplayProfileSwitcher.exe --audio     list sound outputs" />
                 </StackPanel>
             </ui:CardControl.Header>
         </ui:CardControl>

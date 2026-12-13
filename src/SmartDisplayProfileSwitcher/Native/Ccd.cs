@@ -108,4 +108,37 @@ internal static class Ccd
         var n = new SOURCE_NAME { type = GET_SOURCE_NAME, size = (uint)Marshal.SizeOf<SOURCE_NAME>(), adapterId = adapter, id = sourceId };
         return DisplayConfigGetDeviceInfo(ref n) == 0 ? n.gdiDeviceName : null;
     }
+
+    // ---------- HDR ----------
+
+    [StructLayout(LayoutKind.Sequential)] public struct HEADER { public uint type; public uint size; public LUID adapterId; public uint id; }
+    [StructLayout(LayoutKind.Sequential)] public struct COLOR_INFO { public HEADER header; public uint value; public uint colorEncoding; public uint bitsPerColorChannel; }
+    [StructLayout(LayoutKind.Sequential)] public struct COLOR_INFO_2 { public HEADER header; public uint value; public uint colorEncoding; public uint bitsPerColorChannel; public uint activeColorMode; }
+    [StructLayout(LayoutKind.Sequential)] public struct SET_STATE { public HEADER header; public uint value; }
+
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref COLOR_INFO req);
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref COLOR_INFO_2 req);
+    [DllImport("user32.dll")] static extern int DisplayConfigSetDeviceInfo(ref SET_STATE req);
+
+    const uint GET_ADVANCED_COLOR_INFO = 9, SET_ADVANCED_COLOR_STATE = 10, GET_ADVANCED_COLOR_INFO_2 = 15, SET_HDR_STATE = 16;
+
+    /// <summary>HDR support and state of a display target. Uses the Windows 11 24H2 API when present, else the older advanced-color one.</summary>
+    public static (bool supported, bool enabled) GetHdr(LUID adapter, uint targetId)
+    {
+        var i2 = new COLOR_INFO_2 { header = new HEADER { type = GET_ADVANCED_COLOR_INFO_2, size = (uint)Marshal.SizeOf<COLOR_INFO_2>(), adapterId = adapter, id = targetId } };
+        if (DisplayConfigGetDeviceInfo(ref i2) == 0)
+            return ((i2.value & 0x10) != 0, (i2.value & 0x20) != 0);   // highDynamicRangeSupported, highDynamicRangeUserEnabled
+        var i1 = new COLOR_INFO { header = new HEADER { type = GET_ADVANCED_COLOR_INFO, size = (uint)Marshal.SizeOf<COLOR_INFO>(), adapterId = adapter, id = targetId } };
+        if (DisplayConfigGetDeviceInfo(ref i1) == 0)
+            return ((i1.value & 0x1) != 0, (i1.value & 0x2) != 0);     // advancedColorSupported, advancedColorEnabled
+        return (false, false);
+    }
+
+    public static bool SetHdr(LUID adapter, uint targetId, bool on)
+    {
+        var s = new SET_STATE { header = new HEADER { type = SET_HDR_STATE, size = (uint)Marshal.SizeOf<SET_STATE>(), adapterId = adapter, id = targetId }, value = on ? 1u : 0u };
+        if (DisplayConfigSetDeviceInfo(ref s) == 0) return true;
+        s.header.type = SET_ADVANCED_COLOR_STATE;
+        return DisplayConfigSetDeviceInfo(ref s) == 0;
+    }
 }

@@ -2,12 +2,16 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using SmartDisplayProfileSwitcher.Audio;
 using SmartDisplayProfileSwitcher.Config;
 using SmartDisplayProfileSwitcher.Display;
+using SmartDisplayProfileSwitcher.Switching;
 using Wpf.Ui.Controls;
 using Button = Wpf.Ui.Controls.Button;
 using MenuItem = System.Windows.Controls.MenuItem;
 using TextBlock = System.Windows.Controls.TextBlock;
+using ComboBox = System.Windows.Controls.ComboBox;
+using CheckBox = System.Windows.Controls.CheckBox;
 
 namespace SmartDisplayProfileSwitcher.UI.Pages;
 
@@ -24,9 +28,23 @@ public partial class ProfilesPage : Page
         Unloaded += (_, _) => { App.Changed -= Rebuild; if (Current == this) Current = null; };
     }
 
+    bool _pendingRebuild;
+
+    /// <summary>Expands a profile's card (used by the test pipe command).</summary>
+    public void Expand(string id) { _expanded.Add(id); Rebuild(); }
+
     void Rebuild()
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(Rebuild); return; }
+        // Don't throw away what the user is typing; rebuild when the text box loses focus.
+        if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.TextBox tb && IsAncestorOf(tb))
+        {
+            if (!_pendingRebuild) { _pendingRebuild = true; tb.LostKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(Rebuild); }
+            return;
+        }
+        _pendingRebuild = false;
+        List<AudioDevice> audio;
+        try { audio = AudioDevices.GetPlaybackDevices(); } catch (Exception ex) { Log.Warn("Audio devices: " + ex.Message); audio = []; }
         var errors = App.HotkeyErrors;
         HotkeyWarning.IsOpen = errors.Count > 0;
         HotkeyWarning.Message = string.Join("  ·  ", errors);
@@ -35,10 +53,10 @@ public partial class ProfilesPage : Page
         var profiles = App.Config.Profiles;
         EmptyText.Visibility = profiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         for (int i = 0; i < profiles.Count; i++)
-            ProfileList.Children.Add(BuildCard(profiles[i], i, profiles.Count));
+            ProfileList.Children.Add(BuildCard(profiles[i], i, profiles.Count, audio));
     }
 
-    FrameworkElement BuildCard(Profile p, int index, int count)
+    FrameworkElement BuildCard(Profile p, int index, int count, List<AudioDevice> audio)
     {
         bool active = p.Id == App.CurrentProfileId;
         bool switching = p.Id == App.SwitchingToId;
@@ -76,7 +94,7 @@ public partial class ProfilesPage : Page
         {
             Icon = Ui.Icon(p.Layout.Count == 1 && p.Layout[0].Width >= 3840 ? SymbolRegular.Tv24 : SymbolRegular.Desktop24, filled: active),
             Header = header,
-            Content = BuildLayoutDetails(p),
+            Content = BuildDetails(p, audio),
             Margin = new Thickness(0, 0, 0, 4),
             IsExpanded = _expanded.Contains(p.Id),
         };
@@ -85,27 +103,178 @@ public partial class ProfilesPage : Page
         return card;
     }
 
-    static FrameworkElement BuildLayoutDetails(Profile p)
+    FrameworkElement BuildDetails(Profile p, List<AudioDevice> audio)
     {
-        var grid = new Grid { Margin = new Thickness(40, 0, 0, 0) };
-        foreach (var w in new[] { 260.0, 160, 90, 140 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var root = new StackPanel { Margin = new Thickness(40, 0, 0, 0) };
+
+        // ----- screens -----
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 160 });
+        for (int i = 0; i < 4; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         int row = 0;
         void Cell(FrameworkElement el, int col) { Grid.SetRow(el, row); Grid.SetColumn(el, col); el.Margin = new Thickness(0, 4, 12, 4); el.VerticalAlignment = VerticalAlignment.Center; grid.Children.Add(el); }
 
         grid.RowDefinitions.Add(new RowDefinition());
-        foreach (var (h, c) in new[] { ("Monitor", 0), ("Resolution", 1), ("Refresh", 2), ("Position", 3) })
+        foreach (var (h, c) in new[] { ("Monitor", 0), ("Resolution", 1), ("Refresh", 2), ("Position", 3), ("HDR", 4) })
             Cell(Ui.Text(h, "CardDescription"), c);
         foreach (var l in p.Layout.OrderByDescending(l => l.Primary).ThenBy(l => l.X))
         {
             row++;
             grid.RowDefinitions.Add(new RowDefinition());
-            Cell(Ui.Text(l.Label, "CardTitle"), 0);
+            var nameCell = new DockPanel { LastChildFill = true };
+            if (l.Primary) { var pill = Ui.Pill("Main", accent: false); pill.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(pill, Dock.Right); nameCell.Children.Add(pill); }
+            var nameText = Ui.Text(l.Label, "CardTitle");
+            nameText.TextTrimming = TextTrimming.CharacterEllipsis;
+            nameText.VerticalAlignment = VerticalAlignment.Center;
+            nameText.ToolTip = l.Label;
+            nameCell.Children.Add(nameText);
+            Cell(nameCell, 0);
             Cell(Ui.Text(l.Width > 0 ? $"{l.Width} × {l.Height}" : "Automatic", "CardTitle"), 1);
             Cell(Ui.Text(l.RefreshHz > 0 ? $"{l.RefreshHz} Hz" : "Automatic", "CardTitle"), 2);
             Cell(Ui.Text($"{l.X}, {l.Y}", "CardTitle"), 3);
-            if (l.Primary) Cell(Ui.Pill("Main display", accent: false), 4);
+            var hdr = Combo(new[] { "Leave as is", "On", "Off" }, l.Hdr switch { true => 1, false => 2, _ => 0 }, i =>
+                App.Update(c => { var e = Entry(c, p.Id, l); if (e is not null) e.Hdr = i switch { 1 => true, 2 => false, _ => null }; }));
+            hdr.MinWidth = 128;
+            Cell(hdr, 4);
         }
+        root.Children.Add(grid);
+
+        // ----- sound -----
+        root.Children.Add(Divider());
+        var names = new List<string> { "Don't change" };
+        var ids = new List<string?> { null };
+        foreach (var d in audio) { names.Add(d.Name); ids.Add(d.Id); }
+        int sel = 0;
+        if (!string.IsNullOrEmpty(p.AudioDeviceId))
+        {
+            var match = AudioDevices.Find(p.AudioDeviceId, p.AudioDeviceName, audio);
+            if (match is not null) sel = ids.IndexOf(match.Id);
+            else { names.Add($"{p.AudioDeviceName ?? "Saved device"} (not connected)"); ids.Add(p.AudioDeviceId); sel = ids.Count - 1; }
+        }
+        var audioBox = Combo(names, sel, i => App.Update(c =>
+        {
+            var x = c.Find(p.Id)!;
+            x.AudioDeviceId = ids[i];
+            x.AudioDeviceName = ids[i] is null ? null : i < audio.Count + 1 ? audio[i - 1].Name : p.AudioDeviceName;
+        }));
+        audioBox.MinWidth = 300;
+        root.Children.Add(SettingRow(SymbolRegular.Speaker224, "Sound output",
+            "Where sound plays after switching. A TV's sound appears here once the TV has been turned on at least once.", audioBox));
+
+        // ----- programs -----
+        root.Children.Add(Divider());
+        var start = CommandBox(p.StartCommand, "Program, shortcut or URL", v => App.Update(c => c.Find(p.Id)!.StartCommand = v));
+        var stop = CommandBox(p.StopCommand, "Program, shortcut or URL", v => App.Update(c => c.Find(p.Id)!.StopCommand = v));
+        var steam = new Button { Content = "Use Steam Big Picture", Icon = Ui.Icon(SymbolRegular.Games24), Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        steam.Click += (_, _) => App.Update(c =>
+        {
+            var x = c.Find(p.Id)!;
+            x.StartCommand = ProgramRunner.SteamBigPictureStart;
+            x.StopCommand = ProgramRunner.SteamBigPictureStop;
+        });
+        var startPanel = new StackPanel { MinWidth = 380 };
+        startPanel.Children.Add(start);
+        startPanel.Children.Add(steam);
+        root.Children.Add(SettingRow(SymbolRegular.Play24, "When switching to this profile, run",
+            "For example a game launcher. Leave empty to run nothing.", startPanel, stacked: true));
+
+        var stopPanel = new StackPanel { MinWidth = 380 };
+        stopPanel.Children.Add(stop);
+        var closeBox = new CheckBox
+        {
+            Content = "If empty, close the program started above",
+            IsChecked = p.CloseOnLeave,
+            Margin = new Thickness(0, 6, 0, 0),
+            IsEnabled = string.IsNullOrWhiteSpace(p.StopCommand) && !string.IsNullOrWhiteSpace(p.StartCommand),
+        };
+        closeBox.Click += (_, _) => App.Update(c => c.Find(p.Id)!.CloseOnLeave = closeBox.IsChecked == true);
+        stopPanel.Children.Add(closeBox);
+        root.Children.Add(SettingRow(SymbolRegular.Stop24, "When switching to another profile, run",
+            "Undo what the profile started, e.g. steam://close/bigpicture.", stopPanel, stacked: true));
+
+        // ----- confirmation -----
+        root.Children.Add(Divider());
+        var confirm = new ToggleSwitch { IsChecked = p.ConfirmLayout };
+        confirm.Click += (_, _) => App.Update(c => c.Find(p.Id)!.ConfirmLayout = confirm.IsChecked == true);
+        root.Children.Add(SettingRow(SymbolRegular.ArrowUndo24, "Ask to keep this layout",
+            App.Config.ConfirmMode == "Off"
+                ? "Turned off for all profiles in General."
+                : "Goes back to the previous layout unless you confirm. Turn off for layouts you can't see from the desk, such as the virtual display.",
+            confirm));
+        return root;
+    }
+
+    static LayoutEntry? Entry(AppConfig c, string profileId, LayoutEntry l) =>
+        c.Find(profileId)?.Layout.FirstOrDefault(e => e.DevicePath == l.DevicePath && e.HardwareId == l.HardwareId);
+
+    static Separator Divider() => new() { Margin = new Thickness(-40, 12, 0, 12), Opacity = 0.6 };
+
+    static Grid SettingRow(SymbolRegular icon, string title, string description, FrameworkElement control, bool stacked = false)
+    {
+        var g = new Grid();
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var ic = Ui.Icon(icon);
+        ic.FontSize = 18; ic.Margin = new Thickness(0, 2, 12, 0); ic.VerticalAlignment = VerticalAlignment.Top;
+        g.Children.Add(ic);
+        var text = Ui.TitleAndDescription(title, description);
+        text.VerticalAlignment = VerticalAlignment.Top;
+        foreach (var t in text.Children.OfType<TextBlock>()) t.TextWrapping = TextWrapping.Wrap;
+        Grid.SetColumn(text, 1);
+        g.Children.Add(text);
+        control.VerticalAlignment = VerticalAlignment.Top;
+        if (stacked)
+        {
+            control.Margin = new Thickness(0, 8, 8, 0);
+            control.MaxWidth = 620;
+            control.HorizontalAlignment = HorizontalAlignment.Stretch;
+            if (control is StackPanel sp) sp.MinWidth = 0;
+            Grid.SetRow(control, 1);
+            Grid.SetColumn(control, 1);
+            Grid.SetColumnSpan(control, 2);
+        }
+        else
+        {
+            control.Margin = new Thickness(24, 0, 8, 0);
+            Grid.SetColumn(control, 2);
+        }
+        g.Children.Add(control);
+        g.Margin = new Thickness(0, 2, 0, 2);
+        return g;
+    }
+
+    static ComboBox Combo(IEnumerable<string> items, int selected, Action<int> changed)
+    {
+        var cb = new ComboBox { ItemsSource = items.ToList(), SelectedIndex = selected, VerticalAlignment = VerticalAlignment.Center };
+        cb.SelectionChanged += (_, _) => { var i = cb.SelectedIndex; if (i >= 0 && i != selected) cb.Dispatcher.BeginInvoke(() => changed(i)); };
+        return cb;
+    }
+
+    FrameworkElement CommandBox(string? value, string placeholder, Action<string?> save)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var box = new Wpf.Ui.Controls.TextBox { Text = value ?? "", PlaceholderText = placeholder, ClearButtonEnabled = true };
+        void Commit()
+        {
+            var v = string.IsNullOrWhiteSpace(box.Text) ? null : box.Text.Trim();
+            if (v != (string.IsNullOrWhiteSpace(value) ? null : value!.Trim())) save(v);
+        }
+        box.LostKeyboardFocus += (_, _) => Commit();
+        box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Commit(); };
+        grid.Children.Add(box);
+        var browse = new Button { Icon = Ui.Icon(SymbolRegular.FolderOpen24), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Browse for a program" };
+        browse.Click += (_, _) =>
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Programs and shortcuts|*.exe;*.lnk;*.bat;*.cmd;*.url|All files|*.*", Title = "Choose a program" };
+            if (dlg.ShowDialog() == true) save(dlg.FileName.Contains(' ') ? $"\"{dlg.FileName}\"" : dlg.FileName);
+        };
+        Grid.SetColumn(browse, 1);
+        grid.Children.Add(browse);
         return grid;
     }
 

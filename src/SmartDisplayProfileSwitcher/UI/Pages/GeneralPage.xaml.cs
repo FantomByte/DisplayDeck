@@ -24,6 +24,10 @@ public partial class GeneralPage : Page
         StartupSwitch.IsChecked = Startup.IsEnabled;
         NotifySwitch.IsChecked = App.Config.ShowNotifications;
         PollBox.Value = App.Config.PollSeconds;
+        ConfirmSecondsBox.Value = App.Config.ConfirmSeconds;
+        foreach (System.Windows.Controls.ComboBoxItem item in ConfirmBox.Items)
+            if ((string)item.Tag == App.Config.ConfirmMode) ConfirmBox.SelectedItem = item;
+        if (ConfirmBox.SelectedItem is null) ConfirmBox.SelectedIndex = 1;
         ConfigPath.Text = AppConfig.Folder;
         LoadMonitors();
         _loading = false;
@@ -68,6 +72,19 @@ public partial class GeneralPage : Page
     }
 
     void Refresh_Click(object sender, RoutedEventArgs e) => LoadMonitors();
+
+    void Confirm_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || ConfirmBox.SelectedItem is not System.Windows.Controls.ComboBoxItem { Tag: string mode }) return;
+        if (mode != App.Config.ConfirmMode) App.Update(c => c.ConfirmMode = mode);
+    }
+
+    void ConfirmSeconds_ValueChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading || ConfirmSecondsBox.Value is not double v) return;
+        var s = (int)Math.Clamp(v, 5, 120);
+        if (s != App.Config.ConfirmSeconds) App.Update(c => c.ConfirmSeconds = s);
+    }
 
     void DisplaySettings_Click(object sender, RoutedEventArgs e) => Shell("ms-settings:display");
     void OpenFolder_Click(object sender, RoutedEventArgs e) => Shell(AppConfig.Folder);

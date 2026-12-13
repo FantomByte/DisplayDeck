@@ -16,6 +16,8 @@ public sealed class LayoutEntry
     public int Height { get; set; }
     public int RefreshHz { get; set; }
     public bool Primary { get; set; }
+    /// <summary>Turn HDR on or off when switching; null leaves it as it is.</summary>
+    public bool? Hdr { get; set; }
 
     [JsonIgnore] public string Label => string.IsNullOrWhiteSpace(Name) ? HardwareId : $"{Name} ({HardwareId})";
 }
@@ -26,6 +28,20 @@ public sealed class Profile
     public string Name { get; set; } = "";            // shown in the tray and Home Assistant
     public string? Hotkey { get; set; }               // e.g. "Ctrl+Alt+Win+1"
     public List<LayoutEntry> Layout { get; set; } = new();
+
+    /// <summary>Playback device to make the default; null leaves the sound output as it is.</summary>
+    public string? AudioDeviceId { get; set; }
+    public string? AudioDeviceName { get; set; }
+
+    /// <summary>Command, program or URL to run after switching to this profile (e.g. steam://open/bigpicture).</summary>
+    public string? StartCommand { get; set; }
+    /// <summary>Command to run when switching from this profile to another one (e.g. steam://close/bigpicture).</summary>
+    public string? StopCommand { get; set; }
+    /// <summary>When switching away, close the program StartCommand started (if no StopCommand is set).</summary>
+    public bool CloseOnLeave { get; set; }
+
+    /// <summary>Show the "keep this layout?" countdown after switching to this profile (if enabled in General).</summary>
+    public bool ConfirmLayout { get; set; } = true;
 }
 
 public sealed class MqttSettings
@@ -64,6 +80,11 @@ public sealed class AppConfig
     public MqttSettings Mqtt { get; set; } = new();
     public int PollSeconds { get; set; } = 5;
     public bool ShowNotifications { get; set; } = true;
+    /// <summary>When to ask "keep this layout?" after a switch: Off, Local (hotkey, tray, settings) or Always.</summary>
+    public string ConfirmMode { get; set; } = "Local";
+    public int ConfirmSeconds { get; set; } = 15;
+    public bool CheckForUpdates { get; set; } = true;
+    public string? SkippedVersion { get; set; }
 
     static readonly JsonSerializerOptions Json = new()
     {

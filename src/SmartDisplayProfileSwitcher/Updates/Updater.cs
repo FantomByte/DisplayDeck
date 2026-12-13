@@ -1,0 +1,117 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Reflection;
+using System.Text.Json;
+
+namespace SmartDisplayProfileSwitcher.Updates;
+
+public sealed record ReleaseInfo(Version Version, string Tag, string PageUrl, string? ZipUrl, string Notes);
+
+/// <summary>Checks GitHub Releases for a newer version and replaces the portable exe in place.</summary>
+public static class Updater
+{
+    public const string Repo = "FantomByte/Smart-Display-Profile-Switcher";
+    public const string ReleasesPage = $"https://github.com/{Repo}/releases";
+    const string AssetName = "SmartDisplayProfileSwitcher-win-x64.zip";
+    const string ExeName = "SmartDisplayProfileSwitcher.exe";
+
+    public static Version Current { get; } = ParseVersion(
+        Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion) ?? new Version(0, 0, 0);
+
+    public static string CurrentText => $"{Current.Major}.{Current.Minor}.{Current.Build}";
+
+    static readonly HttpClient Http = CreateClient();
+
+    static HttpClient CreateClient()
+    {
+        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        c.DefaultRequestHeaders.UserAgent.ParseAdd($"SmartDisplayProfileSwitcher/{CurrentText}");
+        c.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return c;
+    }
+
+    public static Version? ParseVersion(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        s = s.Trim().TrimStart('v', 'V').Split('+', '-')[0];
+        return Version.TryParse(s, out var v) ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : null;
+    }
+
+    /// <summary>The latest published release, or null if the repository has none yet (or isn't public).</summary>
+    public static async Task<ReleaseInfo?> GetLatestAsync(CancellationToken ct = default)
+    {
+        using var resp = await Http.GetAsync($"https://api.github.com/repos/{Repo}/releases/latest", ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        resp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        var r = doc.RootElement;
+        var tag = r.GetProperty("tag_name").GetString() ?? "";
+        var ver = ParseVersion(tag);
+        if (ver is null) return null;
+        string? zip = null;
+        if (r.TryGetProperty("assets", out var assets))
+            foreach (var a in assets.EnumerateArray())
+                if (string.Equals(a.GetProperty("name").GetString(), AssetName, StringComparison.OrdinalIgnoreCase))
+                    zip = a.GetProperty("browser_download_url").GetString();
+        return new ReleaseInfo(ver, tag, r.GetProperty("html_url").GetString() ?? ReleasesPage, zip,
+            r.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "");
+    }
+
+    public static bool IsNewer(ReleaseInfo r) => r.Version > Current;
+
+    /// <summary>
+    /// Downloads the release, swaps the exe (a running exe can be renamed, not overwritten) and starts the new one,
+    /// which waits for this process to exit. The caller should shut down right after this returns.
+    /// </summary>
+    public static async Task InstallAsync(ReleaseInfo r, IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        if (r.ZipUrl is null) throw new InvalidOperationException("This release has no download for Windows x64.");
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Can't find the running exe.");
+        var dir = Path.GetDirectoryName(exe)!;
+        var work = Path.Combine(Path.GetTempPath(), "SmartDisplayProfileSwitcher-update");
+        Directory.CreateDirectory(work);
+        var zipPath = Path.Combine(work, AssetName);
+
+        progress?.Report("Downloading…");
+        using (var resp = await Http.GetAsync(r.ZipUrl, HttpCompletionOption.ResponseHeadersRead, ct))
+        {
+            resp.EnsureSuccessStatusCode();
+            await using var fs = File.Create(zipPath);
+            await resp.Content.CopyToAsync(fs, ct);
+        }
+
+        progress?.Report("Installing…");
+        var newExe = Path.Combine(dir, ExeName + ".new");
+        using (var zip = ZipFile.OpenRead(zipPath))
+        {
+            var entry = zip.Entries.FirstOrDefault(e => string.Equals(e.Name, ExeName, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException("The download doesn't contain the app.");
+            entry.ExtractToFile(newExe, overwrite: true);
+            // Ship the license and readme alongside, if present.
+            foreach (var extra in zip.Entries.Where(e => e.Name is "README.md" or "LICENSE" or "THIRD-PARTY-NOTICES.md"))
+                try { extra.ExtractToFile(Path.Combine(dir, extra.Name), overwrite: true); } catch { /* optional */ }
+        }
+        try { File.Delete(zipPath); } catch { }
+
+        var old = exe + ".old";
+        File.Delete(old);
+        File.Move(exe, old);
+        try { File.Move(newExe, exe); }
+        catch { File.Move(old, exe); throw; }
+
+        Log.Info($"Updated to {r.Tag}; restarting.");
+        Process.Start(new ProcessStartInfo(exe, $"--tray --after-update {Environment.ProcessId}") { UseShellExecute = false, WorkingDirectory = dir });
+    }
+
+    /// <summary>Called at start-up: removes the previous exe left behind by an update.</summary>
+    public static void CleanUp()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (exe is not null && File.Exists(exe + ".old")) File.Delete(exe + ".old");
+        }
+        catch { /* still locked; next start */ }
+    }
+}

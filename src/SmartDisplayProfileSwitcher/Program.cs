@@ -21,10 +21,19 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // After an in-app update the new exe starts while the old one is still closing: wait for it.
+        int au = Array.FindIndex(args, a => a.Equals("--after-update", StringComparison.OrdinalIgnoreCase));
+        if (au >= 0)
+        {
+            if (au + 1 < args.Length && int.TryParse(args[au + 1], out var oldPid))
+                try { using var old = System.Diagnostics.Process.GetProcessById(oldPid); old.WaitForExit(20000); } catch { /* already gone */ }
+            args = args.Where((_, i) => i != au && i != au + 1).ToArray();
+        }
+
         var first = args.FirstOrDefault()?.Trim() ?? "--tray";
         if (first.Equals("--profile", StringComparison.OrdinalIgnoreCase)) first = args.ElementAtOrDefault(1) ?? "--tray";
 
-        if (first is "--list" or "--status" or "--help" or "-h" or "/?")
+        if (first is "--list" or "--status" or "--audio" or "--help" or "-h" or "/?")
         {
             AttachConsole(-1);
             Console.WriteLine();
@@ -46,7 +55,14 @@ internal static class Program
             var cfg = AppConfig.Load();
             var p = cfg.Find(first);
             if (p is null) { Log.Error($"CLI: unknown profile '{first}'"); return 2; }
-            try { DisplayManager.ApplyAsync(p).GetAwaiter().GetResult(); return 0; }
+            try
+            {
+                DisplayManager.ApplyAsync(p).GetAwaiter().GetResult();
+                if (!string.IsNullOrEmpty(p.AudioDeviceId))
+                    Audio.AudioDevices.SetDefaultWhenAvailableAsync(p.AudioDeviceId, p.AudioDeviceName, TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
+                Switching.ProgramRunner.OnEnter(p);
+                return 0;
+            }
             catch (Exception ex) { Log.Error($"CLI: {ex.Message}"); return 1; }
         }
 
@@ -77,7 +93,13 @@ internal static class Program
     {
         if (what is "--help" or "-h" or "/?")
         {
-            Console.WriteLine("SmartDisplayProfileSwitcher [--tray | <profile id or name> | --list | --status]");
+            Console.WriteLine("SmartDisplayProfileSwitcher [--tray | <profile id or name> | --list | --status | --audio]");
+            return 0;
+        }
+        if (what == "--audio")
+        {
+            foreach (var d in Audio.AudioDevices.GetPlaybackDevices())
+                Console.WriteLine($"{(d.IsDefault ? "*" : " ")} {d.Name}");
             return 0;
         }
         var cfg = AppConfig.Load();
@@ -92,7 +114,7 @@ internal static class Program
         {
             foreach (var m in mons)
                 Console.WriteLine($"{(m.Active ? "on " : "off")} {m.HardwareId,-9} {m.FriendlyName,-16} " +
-                    (m.Active ? $"{m.Width}x{m.Height}@{m.RefreshHz}Hz at {m.X},{m.Y} {m.GdiName}" : ""));
+                    (m.Active ? $"{m.Width}x{m.Height}@{m.RefreshHz}Hz at {m.X},{m.Y} {m.GdiName}" + (m.HdrSupported ? $" HDR {(m.HdrEnabled ? "on" : "off")}" : "") : ""));
         }
         return 0;
     }

@@ -6,10 +6,13 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using Microsoft.Win32;
+using SmartDisplayProfileSwitcher.Audio;
 using SmartDisplayProfileSwitcher.Config;
 using SmartDisplayProfileSwitcher.Display;
 using SmartDisplayProfileSwitcher.Hotkeys;
 using SmartDisplayProfileSwitcher.Mqtt;
+using SmartDisplayProfileSwitcher.Switching;
+using SmartDisplayProfileSwitcher.Updates;
 using Wpf.Ui.Appearance;
 using Forms = System.Windows.Forms;
 
@@ -29,6 +32,7 @@ public sealed class AppController
     HomeAssistantBridge? _bridge;
     string? _bridgeKey;
     bool _switching;
+    string? _lastSwitchedId;   // preferred when several profiles use the same screens
     SettingsWindow? _settings;
     TrayFlyout? _flyout;
     DateTime _flyoutClosedAt;
@@ -39,6 +43,13 @@ public sealed class AppController
     public IReadOnlyList<string> HotkeyErrors { get; private set; } = [];
     public event Action? Changed;                 // profiles, current profile or settings changed
     public event Action? BridgeStatusChanged;
+    public event Action? UpdateStatusChanged;
+
+    readonly System.Windows.Threading.DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    string? _notifiedVersion;
+    public ReleaseInfo? AvailableUpdate { get; private set; }
+    public string UpdateStatus { get; private set; } = "";
+    public bool CheckingForUpdates { get; private set; }
 
     AppController()
     {
@@ -63,6 +74,14 @@ public sealed class AppController
         _poll.Tick += (_, _) => RefreshCurrent();
         _poll.Start();
         _ = Task.Run(() => PipeServerAsync(_cts.Token));
+        Updater.CleanUp();
+        _icon.BalloonTipClicked += (_, _) => { if (AvailableUpdate is not null) OpenSettings(typeof(Pages.AboutPage)); };
+        _updateTimer.Tick += async (_, _) =>
+        {
+            _updateTimer.Interval = TimeSpan.FromHours(12);   // first check shortly after start, then twice a day
+            if (_config.CheckForUpdates) await CheckForUpdatesAsync(manual: false);
+        };
+        _updateTimer.Start();
         Log.Info($"Started. Config: {AppConfig.FilePath}");
 
         if (firstRun)
@@ -141,29 +160,90 @@ public sealed class AppController
 
     // ---------- switching ----------
 
+    /// <summary>Sources that mean someone is at the PC, so a "keep this layout?" prompt can be answered.</summary>
+    static readonly HashSet<string> LocalSources = new(StringComparer.OrdinalIgnoreCase) { "hotkey", "tray", "settings" };
+
+    bool ShouldConfirm(Profile target, Profile? previous, string source) =>
+        target.ConfirmLayout && previous?.Id != target.Id && _config.ConfirmMode switch
+        {
+            "Always" => true,
+            "Local" => LocalSources.Contains(source),
+            _ => false,
+        };
+
     public async Task SwitchAsync(string id, string source)
     {
         var p = _config.Find(id);
         if (p is null) { Notify("Unknown profile", id, Forms.ToolTipIcon.Warning); return; }
+        if (_switching) { Log.Info($"Ignored switch to '{p.Name}' from {source}: another switch is running."); return; }
         Log.Info($"Switch to '{p.Name}' requested by {source}.");
+
+        var previous = _config.Profiles.FirstOrDefault(x => x.Id == CurrentProfileId);
+        bool ask = ShouldConfirm(p, previous, source);
+        List<LayoutEntry>? beforeLayout = null; string? beforeAudio = null;
+        if (ask)
+        {
+            try { beforeLayout = DisplayManager.CaptureCurrent(); beforeAudio = AudioDevices.GetDefault()?.Id; }
+            catch (Exception ex) { Log.Warn("Couldn't capture the layout to revert to: " + ex.Message); ask = false; }
+            if (ask) Log.Info($"If not confirmed, reverting to {beforeLayout?.Count} screen(s) and sound output {AudioDevices.GetPlaybackDevices().FirstOrDefault(d => d.Id == beforeAudio)?.Name ?? "unchanged"}.");
+        }
+
+        bool ok = await RunSwitchAsync(p, previous);
+        RefreshCurrent(force: true);
+
+        if (ok && ask && beforeLayout is { Count: > 0 } && !await KeepLayoutWindow.AskAsync(p.Name, _config.ConfirmSeconds))
+        {
+            Log.Info($"Layout '{p.Name}' not confirmed; reverting.");
+            var back = previous ?? new Profile { Id = "", Name = "previous layout" };
+            await RunSwitchAsync(new Profile
+            {
+                Id = back.Id, Name = back.Name, Layout = beforeLayout,
+                AudioDeviceId = beforeAudio ?? back.AudioDeviceId, AudioDeviceName = beforeAudio is null ? back.AudioDeviceName : null,
+                StartCommand = back.StartCommand,
+            }, p);
+            RefreshCurrent(force: true);
+        }
+    }
+
+    /// <summary>Leave the old profile's programs, apply displays and HDR, set the sound output, start the new profile's programs.</summary>
+    async Task<bool> RunSwitchAsync(Profile p, Profile? previous)
+    {
         _switching = true;
-        SwitchingToId = p.Id;
+        SwitchingToId = string.IsNullOrEmpty(p.Id) ? null : p.Id;
         Changed?.Invoke();
-        try { await DisplayManager.ApplyAsync(p); }
+        bool changing = previous?.Id != p.Id;
+        try
+        {
+            if (changing && previous is not null) ProgramRunner.OnLeave(previous);
+            await DisplayManager.ApplyAsync(p);
+            if (!string.IsNullOrEmpty(p.AudioDeviceId))
+            {
+                var dev = await AudioDevices.SetDefaultWhenAvailableAsync(p.AudioDeviceId, p.AudioDeviceName, TimeSpan.FromSeconds(8));
+                if (dev is null) Notify("Sound output not found", $"{p.AudioDeviceName ?? "The selected device"} isn't connected, so the sound output wasn't changed.", Forms.ToolTipIcon.Warning);
+                else Log.Info($"Sound output: {dev.Name}");
+            }
+            if (changing)
+            {
+                try { ProgramRunner.OnEnter(p); }
+                catch (Exception ex) { Notify($"Couldn't start the program for {p.Name}", ex.Message, Forms.ToolTipIcon.Warning); }
+            }
+            _lastSwitchedId = string.IsNullOrEmpty(p.Id) ? null : p.Id;
+            return true;
+        }
         catch (Exception ex)
         {
             Log.Error($"Switch to '{p.Name}' failed: {ex.Message}");
             Notify($"Couldn't switch to {p.Name}", ex.Message, Forms.ToolTipIcon.Error);
+            return false;
         }
         finally { _switching = false; SwitchingToId = null; }
-        RefreshCurrent(force: true);
     }
 
     void RefreshCurrent(bool force = false)
     {
         if (_switching && !force) return;
         string? id;
-        try { id = DisplayManager.MatchCurrent(_config.Profiles)?.Id; }
+        try { id = DisplayManager.MatchCurrent(_config.Profiles.OrderBy(x => x.Id == _lastSwitchedId ? 0 : 1))?.Id; }
         catch (Exception ex) { Log.Warn("Poll: " + ex.Message); return; }
         if (!force && id == CurrentProfileId) return;
         CurrentProfileId = id;
@@ -171,6 +251,68 @@ public sealed class AppController
         _icon.Text = Truncate("Display: " + (p?.Name ?? "custom layout"), 63);
         _ = _bridge?.PublishStateAsync(p);
         Changed?.Invoke();
+    }
+
+    // ---------- updates ----------
+
+    public async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (CheckingForUpdates) return;
+        CheckingForUpdates = true;
+        UpdateStatus = "Checking for updates…";
+        UpdateStatusChanged?.Invoke();
+        try
+        {
+            var latest = await Updater.GetLatestAsync();
+            if (latest is not null && Updater.IsNewer(latest) && (manual || latest.Tag != _config.SkippedVersion))
+            {
+                AvailableUpdate = latest;
+                UpdateStatus = $"Version {latest.Version.ToString(3)} is available.";
+                if (!manual && _notifiedVersion != latest.Tag)
+                {
+                    _notifiedVersion = latest.Tag;
+                    Notify("Update available", $"Smart Display Profile Switcher {latest.Version.ToString(3)} is ready. Click to see what's new and install it.");
+                }
+            }
+            else
+            {
+                AvailableUpdate = null;
+                UpdateStatus = latest is null ? "No releases are published yet." : $"You're up to date. Checked {DateTime.Now:t}.";
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Update check failed: " + ex.Message);
+            UpdateStatus = "Couldn't check for updates: " + ex.Message;
+        }
+        finally { CheckingForUpdates = false; UpdateStatusChanged?.Invoke(); }
+    }
+
+    public void SkipUpdate()
+    {
+        if (AvailableUpdate is null) return;
+        var tag = AvailableUpdate.Tag;
+        AvailableUpdate = null;
+        UpdateStatus = $"Skipped version {tag.TrimStart('v')}.";
+        Update(c => c.SkippedVersion = tag);
+        UpdateStatusChanged?.Invoke();
+    }
+
+    public async Task InstallUpdateAsync()
+    {
+        if (AvailableUpdate is null) return;
+        try
+        {
+            await Updater.InstallAsync(AvailableUpdate, new Progress<string>(s => { UpdateStatus = s; UpdateStatusChanged?.Invoke(); }));
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Update failed: " + ex);
+            UpdateStatus = "The update couldn't be installed: " + ex.Message;
+            UpdateStatusChanged?.Invoke();
+            Notify("Update failed", ex.Message + " You can download it from GitHub instead.", Forms.ToolTipIcon.Error);
+        }
     }
 
     // ---------- windows ----------
@@ -258,7 +400,10 @@ public sealed class AppController
                 else if (line.StartsWith("apply ")) { var id = line[6..].Trim(); _ = ui.BeginInvoke(() => _ = SwitchAsync(id, "command line")); }
                 else if (line.StartsWith("page ") && Type.GetType($"SmartDisplayProfileSwitcher.UI.Pages.{line[5..].Trim()}Page") is { } pt)
                     _ = ui.BeginInvoke(() => OpenSettings(pt));
+                else if (line.StartsWith("expand ")) { var id = line[7..].Trim(); _ = ui.BeginInvoke(() => { OpenSettings(typeof(Pages.ProfilesPage)); Pages.ProfilesPage.Current?.Expand(id); }); }
                 else if (line == "flyout") _ = ui.BeginInvoke(ToggleFlyout);
+                else if (line is "keep-layout" or "revert-layout") { var keep = line == "keep-layout"; _ = ui.BeginInvoke(() => KeepLayoutWindow.Answer(keep)); }
+                else if (line.StartsWith("apply-local ")) { var id = line[12..].Trim(); _ = ui.BeginInvoke(() => _ = SwitchAsync(id, "tray")); }
                 else if (line == "new-profile") _ = ui.BeginInvoke(() => OpenSettings(typeof(Pages.ProfilesPage), promptNewProfile: true));
             }
             catch (OperationCanceledException) { break; }
