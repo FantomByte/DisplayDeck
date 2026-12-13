@@ -80,6 +80,23 @@
             <ComboBox x:Name="FallbackBox" MinWidth="250" SelectionChanged="Fallback_SelectionChanged" />
         </ui:CardControl>
 
+        <ui:CardExpander Icon="{ui:SymbolIcon SpeakerMove24}" Margin="0,4,0,0" IsExpanded="False">
+            <ui:CardExpander.Header>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource CardTitle}" Text="Sound follows the window" />
+                        <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="When a window of a program below is on a screen with its own sound device, such as the TV, that program's sound plays there. Everything else stays on the default output." />
+                    </StackPanel>
+                    <ui:ToggleSwitch x:Name="SoundFollowSwitch" Grid.Column="1" Margin="16,0,8,0" Click="SoundFollow_Click" />
+                </Grid>
+            </ui:CardExpander.Header>
+            <StackPanel x:Name="SoundFollowPanel" Margin="40,0,0,0" />
+        </ui:CardExpander>
+
         <ui:CardControl Icon="{ui:SymbolIcon Clock24}" Margin="0,4,0,0">
             <ui:CardControl.Header>
                 <StackPanel VerticalAlignment="Center">

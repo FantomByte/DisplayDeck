@@ -108,6 +108,12 @@ public sealed class AppConfig
     public bool RestoreWindows { get; set; } = true;
     /// <summary>Profile to switch to when no screen is on (e.g. the virtual display); null does nothing.</summary>
     public string? FallbackProfileId { get; set; }
+    /// <summary>Send a listed program's sound to the sound device of the screen its window is on.</summary>
+    public bool SoundFollowsWindow { get; set; }
+    /// <summary>Program names (without .exe) whose sound follows their window.</summary>
+    public List<string>? SoundFollowsPrograms { get; set; }
+    /// <summary>Sound device for each screen, by monitor hardware ID. Screens not listed use the default output.</summary>
+    public List<ScreenSound> ScreenSounds { get; set; } = new();
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -170,4 +176,12 @@ public sealed class AppConfig
         while (Profiles.Any(p => p != except && string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase))) id = $"{baseId}-{n++}";
         return id;
     }
+}
+
+/// <summary>The sound device that plays a program's sound while its window is on this screen.</summary>
+public class ScreenSound
+{
+    public string HardwareId { get; set; } = "";
+    public string? DeviceId { get; set; }
+    public string? DeviceName { get; set; }
 }

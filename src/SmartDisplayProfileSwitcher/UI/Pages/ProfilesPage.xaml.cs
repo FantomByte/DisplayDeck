@@ -372,7 +372,7 @@ public partial class ProfilesPage : Page
         return grid;
     }
 
-    FrameworkElement ProgramListBox(List<string>? value, Action<List<string>?> save)
+    internal static FrameworkElement ProgramListBox(List<string>? value, Action<List<string>?> save)
     {
         static string Show(IEnumerable<string>? names) => names is null ? "" : string.Join(", ", names.Select(n => n + ".exe"));
         static List<string>? Parse(string text)

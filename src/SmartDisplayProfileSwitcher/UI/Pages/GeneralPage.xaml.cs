@@ -36,7 +36,92 @@ public partial class GeneralPage : Page
             FallbackBox.Items.Add(new System.Windows.Controls.ComboBoxItem { Content = p.Name, Tag = p.Id });
         FallbackBox.SelectedIndex = Math.Max(0, App.Config.Profiles.FindIndex(p => p.Id == App.Config.FallbackProfileId) + 1);
         LoadMonitors();
+        SoundFollowSwitch.IsChecked = App.Config.SoundFollowsWindow;
+        LoadSoundFollow();
         _loading = false;
+    }
+
+    // ---------- sound follows the window ----------
+
+    void SoundFollow_Click(object sender, RoutedEventArgs e) => App.Update(c => c.SoundFollowsWindow = SoundFollowSwitch.IsChecked == true);
+
+    void LoadSoundFollow()
+    {
+        SoundFollowPanel.Children.Clear();
+        if (!Audio.AppAudioRouting.Available)
+        {
+            SoundFollowPanel.Children.Add(Ui.Text("This version of Windows doesn't let apps choose another program's sound output.", "CardDescription"));
+            return;
+        }
+
+        SoundFollowPanel.Children.Add(Row("Programs", "Their sound follows their window. Windows switches sound per program, so all of a browser's tabs and windows move together; use a second browser just for videos to move only those.",
+            ProfilesPage.ProgramListBox(App.Config.SoundFollowsPrograms, list => { App.Update(c => c.SoundFollowsPrograms = list); LoadSoundFollow(); }), stacked: true));
+
+        List<Audio.AudioDevice> devices;
+        List<MonitorInfo> monitors;
+        try { devices = Audio.AudioDevices.GetPlaybackDevices(); monitors = DisplayManager.GetMonitors(); }
+        catch (Exception ex) { SoundFollowPanel.Children.Add(Ui.Text("Couldn't read devices: " + ex.Message, "CardDescription")); return; }
+
+        SoundFollowPanel.Children.Add(new System.Windows.Controls.TextBlock { Text = "Sound device for each screen", Style = (Style)FindResource("CardTitle"), Margin = new Thickness(0, 14, 0, 2) });
+        foreach (var m in monitors.GroupBy(m => m.HardwareId).Select(g => g.First()))
+        {
+            var saved = App.Config.ScreenSounds.FirstOrDefault(s => string.Equals(s.HardwareId, m.HardwareId, StringComparison.OrdinalIgnoreCase));
+            var names = new List<string> { "Default output" };
+            var ids = new List<string?> { null };
+            foreach (var d in devices) { names.Add(d.Name); ids.Add(d.Id); }
+            int sel = 0;
+            if (saved?.DeviceId is { } sid)
+            {
+                sel = ids.FindIndex(i => string.Equals(i, sid, StringComparison.OrdinalIgnoreCase));
+                if (sel < 0) { names.Add($"{saved.DeviceName ?? "Saved device"} (not connected)"); ids.Add(sid); sel = ids.Count - 1; }
+            }
+            var box = new System.Windows.Controls.ComboBox { MinWidth = 300 };
+            foreach (var n in names) box.Items.Add(n);
+            box.SelectedIndex = sel;
+            var hw = m.HardwareId;
+            box.SelectionChanged += (_, _) =>
+            {
+                int i = box.SelectedIndex;
+                if (i < 0) return;
+                var id = ids[i];
+                var name = id is null ? null : i <= devices.Count ? names[i] : saved?.DeviceName;
+                App.Update(c =>
+                {
+                    c.ScreenSounds.RemoveAll(s => string.Equals(s.HardwareId, hw, StringComparison.OrdinalIgnoreCase));
+                    if (id is not null) c.ScreenSounds.Add(new ScreenSound { HardwareId = hw, DeviceId = id, DeviceName = name });
+                });
+            };
+            var label = string.IsNullOrWhiteSpace(m.FriendlyName) ? m.HardwareId : m.FriendlyName;
+            SoundFollowPanel.Children.Add(Row(label, m.Active ? $"{m.HardwareId} · on" : $"{m.HardwareId} · off", box));
+        }
+    }
+
+    FrameworkElement Row(string title, string description, FrameworkElement control, bool stacked = false)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 6, 0, 6) };
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(Ui.Text(title, "CardTitle"));
+        var d = Ui.Text(description, "CardDescription");
+        d.TextWrapping = TextWrapping.Wrap;
+        text.Children.Add(d);
+        grid.Children.Add(text);
+        if (stacked)
+        {
+            grid.RowDefinitions.Add(new RowDefinition());
+            grid.RowDefinitions.Add(new RowDefinition());
+            control.Margin = new Thickness(0, 6, 8, 0);
+            Grid.SetRow(control, 1);
+        }
+        else
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            control.Margin = new Thickness(16, 0, 8, 0);
+            control.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(control, 1);
+        }
+        grid.Children.Add(control);
+        return grid;
     }
 
     void RestoreWindows_Click(object sender, RoutedEventArgs e) => App.Update(c => c.RestoreWindows = RestoreWindowsSwitch.IsChecked == true);

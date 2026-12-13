@@ -113,8 +113,11 @@ public sealed class AppController
 
     // ---------- configuration ----------
 
+    readonly Audio.SoundFollower _sound = new();
+
     void ApplyConfig()
     {
+        try { _sound.Configure(_config); } catch (Exception ex) { Log.Warn("Sound follows the window: " + ex.Message); }
         _hotkeys.UnregisterAll();
         var errors = new List<string>();
         foreach (var p in _config.Profiles.Where(p => !string.IsNullOrWhiteSpace(p.Hotkey)))
@@ -265,6 +268,7 @@ public sealed class AppController
             }
             _lastSwitchedId = string.IsNullOrEmpty(p.Id) ? null : p.Id;
             if (changing && _config.RestoreWindows && !string.IsNullOrEmpty(p.Id) && WindowLayouts.Has(p.Id)) _ = RestoreWindowsAsync(p.Id);
+            _ = RecheckSoundAsync();
             return true;
         }
         catch (Exception ex)
@@ -275,6 +279,12 @@ public sealed class AppController
             return false;
         }
         finally { _switching = false; SwitchingToId = null; }
+    }
+
+    /// <summary>After a switch the TV's sound device may appear a few seconds after its screen; look at the windows again then.</summary>
+    async Task RecheckSoundAsync()
+    {
+        foreach (var delay in new[] { 2000, 6000 }) { await Task.Delay(delay); _sound.CheckAllWindows(); }
     }
 
     /// <summary>Windows moves windows around for a few seconds after screens change; put them back after it settles, twice.</summary>
@@ -290,6 +300,7 @@ public sealed class AppController
 
     void WatchTick()
     {
+        try { _sound.Tick(); } catch (Exception ex) { Log.Warn("Sound follows the window: " + ex.Message); }
         if (_config.FallbackProfileId is not null)
         {
             try { CheckFallback(DisplayManager.GetMonitors()); } catch (Exception ex) { Log.Warn("Fallback check: " + ex.Message); }
@@ -537,6 +548,7 @@ public sealed class AppController
         _watch.Stop();
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _hotkeys.Dispose();
+        try { _sound.Dispose(); } catch { }
         if (_bridge is not null) { try { _bridge.DisposeAsync().AsTask().Wait(3000); } catch { } }
         _icon.Visible = false;
         _icon.Dispose();
