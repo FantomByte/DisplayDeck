@@ -72,6 +72,7 @@ Expand a profile on the **Profiles** page to change, without making a new profil
 
 In **Settings › General**:
 
+- **Sound follows the window**: list programs such as a browser or video player, and give a screen its own sound device, for example the TV's speakers for the TV. When a window of a listed program is on that screen, the program's sound plays there, while everything else stays on the default output; move the window back and its sound comes back too. Windows switches sound per program, not per window, so all of a browser's tabs and windows move together. To move only videos, use a second browser just for them. A program only switches once it plays something, and quitting the app puts every program back on the default output.
 - **Put windows back**: turning screens off makes Windows pile their windows onto the screens that are left. When you switch back to a profile, the app moves each window that is still open back to the screen and position it had there.
 - **When no screen is on**: if every screen is off or unplugged for 10 seconds, switch to a profile of your choice, typically the virtual display, so remote streaming keeps working.
 - **Export or import profiles**: save your profiles to a file as a backup, or import them on another PC. Monitors are matched by model, so profiles carry over when the monitors are the same. Home Assistant settings and the MQTT password aren't included. Import also accepts a `config.json`.

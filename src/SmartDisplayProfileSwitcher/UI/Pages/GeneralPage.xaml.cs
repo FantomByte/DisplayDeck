@@ -91,8 +91,12 @@ public partial class GeneralPage : Page
                     if (id is not null) c.ScreenSounds.Add(new ScreenSound { HardwareId = hw, DeviceId = id, DeviceName = name });
                 });
             };
-            var label = string.IsNullOrWhiteSpace(m.FriendlyName) ? m.HardwareId : m.FriendlyName;
-            SoundFollowPanel.Children.Add(Row(label, m.Active ? $"{m.HardwareId} · on" : $"{m.HardwareId} · off", box));
+            var model = string.IsNullOrWhiteSpace(m.FriendlyName) ? m.HardwareId : m.FriendlyName;
+            // Use the name given in the profiles (e.g. "1440p left") when there is one; identical monitors look alike otherwise.
+            var custom = App.Config.Profiles.SelectMany(p => p.Layout)
+                .FirstOrDefault(l => string.Equals(l.HardwareId, m.HardwareId, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(l.Name) && l.Name != m.FriendlyName)?.Name;
+            var detail = $"{(custom is null ? "" : model + " · ")}{m.HardwareId} · {(m.Active ? "on" : "off")}";
+            SoundFollowPanel.Children.Add(Row(custom ?? model, detail, box));
         }
     }
 
