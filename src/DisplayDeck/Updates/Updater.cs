@@ -11,7 +11,7 @@ public sealed record ReleaseInfo(Version Version, string Tag, string PageUrl, st
 /// <summary>Checks GitHub Releases for a newer version and replaces the portable exe in place.</summary>
 public static class Updater
 {
-    public const string Repo = "FantomByte/Smart-Display-Profile-Switcher";
+    public const string Repo = "FantomByte/DisplayDeck";
     public const string ReleasesPage = $"https://github.com/{Repo}/releases";
     const string AssetName = "DisplayDeck-win-x64.zip";
     const string ExeName = "DisplayDeck.exe";

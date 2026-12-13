@@ -24,7 +24,7 @@
         <ui:CardAction Icon="{ui:SymbolIcon Link24}" Margin="0,4,0,0" Click="Repo_Click">
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Style="{StaticResource CardTitle}" Text="Source code and releases" />
-                <TextBlock Style="{StaticResource CardDescription}" Text="github.com/FantomByte/Smart-Display-Profile-Switcher" />
+                <TextBlock Style="{StaticResource CardDescription}" Text="github.com/FantomByte/DisplayDeck" />
             </StackPanel>
         </ui:CardAction>
 

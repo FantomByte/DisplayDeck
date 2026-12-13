@@ -2,7 +2,7 @@
   "Name": "DisplayDeck",
   "Description": "Switch display profiles from DisplayDeck. The key for the active profile lights up.",
   "Author": "FantomByte",
-  "URL": "https://github.com/FantomByte/Smart-Display-Profile-Switcher",
+  "URL": "https://github.com/FantomByte/DisplayDeck",
   "Version": "__VERSION__",
   "SDKVersion": 2,
   "CodePath": "plugin.html",

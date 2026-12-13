@@ -44,7 +44,7 @@ public partial class AboutPage : Page
     void Skip_Click(object sender, RoutedEventArgs e) => App.SkipUpdate();
     void AutoCheck_Click(object sender, RoutedEventArgs e) => App.Update(c => c.CheckForUpdates = AutoCheckSwitch.IsChecked == true);
 
-    void Repo_Click(object sender, RoutedEventArgs e) => Open("https://github.com/FantomByte/Smart-Display-Profile-Switcher");
+    void Repo_Click(object sender, RoutedEventArgs e) => Open("https://github.com/FantomByte/DisplayDeck");
 
     static void Open(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 }
