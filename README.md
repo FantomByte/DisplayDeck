@@ -93,8 +93,28 @@ The app checks GitHub for a new release twice a day and shows a notification. **
    - `button.<pc>_displays_<profile>`: one per profile
    - `sensor.<pc>_displays_screens_on`: how many screens are on, with their names in the `screens` attribute
    - `sensor.<pc>_displays_sound_output`: the current sound output
+   - `event.<pc>_displays_profile_switch`: fires on every switch (see below)
 
 Use them on dashboards, in automations (`select.select_option` / `button.press`), or by voice.
+
+### Automations on a switch
+
+The **Profile switch** event fires `switching` when a switch starts, then `switched` or `failed` (with an `error`), and `reverted` if a new layout wasn't kept. Each event carries `profile`, `profile_id`, `previous`, `previous_id` and `source` (`hotkey`, `tray`, `settings`, `Home Assistant`, `command line`, `no screen on`, or `<program> starting`). For example, dim the lights when Steam TV is on:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.fantombox_displays_profile_switch
+conditions:
+  - condition: template
+    value_template: >
+      {{ trigger.to_state.attributes.event_type == 'switched'
+         and trigger.to_state.attributes.profile_id == 'steam-tv' }}
+actions:
+  - action: light.turn_on
+    target: { entity_id: light.living_room }
+    data: { brightness_pct: 20 }
+```
 
 The password is encrypted with Windows DPAPI for your user account, so it isn't stored in plain text. If you move `config.json` to another PC or user, enter the password again.
 
@@ -107,6 +127,7 @@ MQTT topics (node ID defaults to the lowercase computer name):
 | `displayprofiles/<node>/availability` | `online` / `offline` |
 | `displayprofiles/<node>/screens` | Number of screens on (attributes in `.../screens/attributes`) |
 | `displayprofiles/<node>/sound_output` | Current sound output |
+| `displayprofiles/<node>/event` | JSON event on every switch (not retained) |
 
 ## Stream Deck
 

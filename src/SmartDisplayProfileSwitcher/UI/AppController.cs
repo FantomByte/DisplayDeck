@@ -202,8 +202,10 @@ public sealed class AppController
             if (ask) Log.Info($"If not confirmed, reverting to {beforeLayout?.Count} screen(s) and sound output {AudioDevices.GetPlaybackDevices().FirstOrDefault(d => d.Id == beforeAudio)?.Name ?? "unchanged"}.");
         }
 
+        _ = _bridge?.PublishEventAsync("switching", p, previous, source);
         bool ok = await RunSwitchAsync(p, previous);
         RefreshCurrent(force: true);
+        _ = _bridge?.PublishEventAsync(ok ? "switched" : "failed", p, previous, source, ok ? null : _lastError);
 
         if (ok && ask && beforeLayout is { Count: > 0 } && !await KeepLayoutWindow.AskAsync(p.Name, _config.ConfirmSeconds))
         {
@@ -218,10 +220,13 @@ public sealed class AppController
                 StartCommand = back.StartCommand,
             }, p);
             RefreshCurrent(force: true);
+            _ = _bridge?.PublishEventAsync("reverted", back, p, "not confirmed");
         }
     }
 
     /// <summary>Leave the old profile's programs, apply displays and HDR, set the sound output, start the new profile's programs.</summary>
+    string? _lastError;
+
     async Task<bool> RunSwitchAsync(Profile p, Profile? previous)
     {
         _switching = true;
@@ -265,6 +270,7 @@ public sealed class AppController
         catch (Exception ex)
         {
             Log.Error($"Switch to '{p.Name}' failed: {ex.Message}");
+            _lastError = ex.Message;
             Notify($"Couldn't switch to {p.Name}", ex.Message, Forms.ToolTipIcon.Error);
             return false;
         }

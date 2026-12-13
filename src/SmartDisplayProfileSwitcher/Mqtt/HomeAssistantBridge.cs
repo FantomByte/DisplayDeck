@@ -36,6 +36,10 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     string ScreensTopic => $"{Base}/screens";
     string ScreensAttrTopic => $"{Base}/screens/attributes";
     string SoundTopic => $"{Base}/sound_output";
+    string EventTopic => $"{Base}/event";
+
+    /// <summary>Event types of the "Profile switch" event entity.</summary>
+    public static readonly string[] EventTypes = ["switching", "switched", "failed", "reverted"];
 
     public HomeAssistantBridge(MqttSettings settings, Func<IReadOnlyList<Profile>> profiles)
     {
@@ -169,6 +173,17 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             ["availability_topic"] = AvailTopic,
             ["device"] = device,
         }), ct);
+        await PublishAsync($"{_s.DiscoveryPrefix}/event/{Node}_display/switch/config", JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["name"] = "Profile switch",
+            ["unique_id"] = $"{Node}_display_profile_switch",
+            ["object_id"] = $"{Node}_display_profile_switch",
+            ["icon"] = "mdi:monitor-arrow-down-variant",
+            ["state_topic"] = EventTopic,
+            ["event_types"] = EventTypes,
+            ["availability_topic"] = AvailTopic,
+            ["device"] = device,
+        }), ct);
 
         var current = new HashSet<string>();
         foreach (var p in profiles)
@@ -216,6 +231,31 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     {
         _lastState = current?.Name ?? "None";
         if (_client.IsConnected) await PublishAsync(StateTopic, _lastState, _cts.Token);
+    }
+
+    /// <summary>
+    /// Fires the "Profile switch" event. Not retained, so Home Assistant doesn't replay it on restart.
+    /// The extra fields become the event's attributes, usable in automations as trigger.to_state.attributes.profile etc.
+    /// </summary>
+    public async Task PublishEventAsync(string type, Profile profile, Profile? previous, string source, string? error = null)
+    {
+        if (!_client.IsConnected) return;
+        var payload = new Dictionary<string, object?>
+        {
+            ["event_type"] = type,
+            ["profile"] = profile.Name,
+            ["profile_id"] = profile.Id,
+            ["previous"] = previous?.Name,
+            ["previous_id"] = previous?.Id,
+            ["source"] = source,
+        };
+        if (error is not null) payload["error"] = error;
+        try
+        {
+            await _client.PublishAsync(new MqttApplicationMessageBuilder().WithTopic(EventTopic)
+                .WithPayload(JsonSerializer.Serialize(payload)).WithRetainFlag(false).Build(), _cts.Token);
+        }
+        catch (Exception ex) { Log.Warn($"MQTT event: {ex.Message}"); }
     }
 
     Task PublishAsync(string topic, string payload, CancellationToken ct) =>
