@@ -83,3 +83,7 @@ dotnet publish src/SmartDisplayProfileSwitcher -c Release -o publish
 ```
 
 This produces a self-contained single `SmartDisplayProfileSwitcher.exe` in `publish/`. Pushing a tag like `v1.0.0` builds it on GitHub Actions and attaches the zip to a release.
+
+## License
+
+Public domain under [the Unlicense](LICENSE): use, change, share or sell it however you like, no credit needed. The bundled libraries (WPF UI, MQTTnet, .NET) are MIT-licensed; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
