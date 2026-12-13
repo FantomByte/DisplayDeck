@@ -28,17 +28,22 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
 
       - name: Publish portable exe
-        run: dotnet publish src/SmartDisplayProfileSwitcher -c Release -r win-x64 -o publish -p:Version=${{ steps.ver.outputs.version }}
+        run: dotnet publish src/DisplayDeck -c Release -r win-x64 -o publish -p:Version=${{ steps.ver.outputs.version }}
 
       - name: Package
         shell: pwsh
         run: |
           Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.md publish/
-          Compress-Archive -Path publish/* -DestinationPath SmartDisplayProfileSwitcher-win-x64.zip
+          Compress-Archive -Path publish/* -DestinationPath DisplayDeck-win-x64.zip
+          # Versions before the rename look for this zip and exe name when they update themselves.
+          New-Item -ItemType Directory legacy | Out-Null
+          Copy-Item publish/* legacy/
+          Rename-Item legacy/DisplayDeck.exe SmartDisplayProfileSwitcher.exe
+          Compress-Archive -Path legacy/* -DestinationPath SmartDisplayProfileSwitcher-win-x64.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SmartDisplayProfileSwitcher-win-x64
+          name: DisplayDeck-win-x64
           path: publish/
 
       - name: Release notes
@@ -53,6 +58,8 @@ jobs:
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: SmartDisplayProfileSwitcher-win-x64.zip
+          files: |
+            DisplayDeck-win-x64.zip
+            SmartDisplayProfileSwitcher-win-x64.zip
           body_path: release-body.md
           generate_release_notes: true

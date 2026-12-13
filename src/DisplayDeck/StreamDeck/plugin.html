@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <!-- config.js is written by the app when it installs the plugin: window.DP = { port, token } -->
+  <script src="config.js"></script>
+</head>
+<body>
+<script>
+  "use strict";
+  const SWITCH = "com.fantombyte.displayprofiles.switch";
+  const RESCUE = "com.fantombyte.displayprofiles.rescue";
+  const SOUND = "com.fantombyte.displayprofiles.soundfollow";
+  let ws = null;
+  let state = null;          // { active, switching, rescue, profiles: [{ id, name, hotkey }] } or null if the app isn't running
+  let events = null;
+  const keys = {};           // context -> { action, settings }
+
+  // Called by Stream Deck when the plugin loads.
+  function connectElgatoStreamDeckSocket(port, uuid, registerEvent) {
+    ws = new WebSocket("ws://127.0.0.1:" + port);
+    ws.onopen = () => ws.send(JSON.stringify({ event: registerEvent, uuid }));
+    ws.onmessage = e => onStreamDeck(JSON.parse(e.data));
+    connectApp();
+  }
+
+  function send(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
+
+  function url(path) {
+    const sep = path.includes("?") ? "&" : "?";
+    return "http://127.0.0.1:" + DP.port + path + sep + "token=" + encodeURIComponent(DP.token);
+  }
+
+  // Live state from the app. EventSource reconnects by itself when the app restarts.
+  function connectApp() {
+    events = new EventSource(url("/events"));
+    events.onmessage = e => { state = JSON.parse(e.data); refreshAll(); };
+    events.onerror = () => { if (state !== null) { state = null; refreshAll(); } };
+  }
+
+  function onStreamDeck(m) {
+    const ctx = m.context;
+    switch (m.event) {
+      case "willAppear":
+        keys[ctx] = { action: m.action, settings: (m.payload && m.payload.settings) || {} };
+        refresh(ctx);
+        break;
+      case "willDisappear":
+        delete keys[ctx];
+        break;
+      case "didReceiveSettings":
+        if (keys[ctx]) { keys[ctx].settings = m.payload.settings || {}; refresh(ctx); }
+        break;
+      case "keyDown":
+        press(ctx, m.action, (m.payload && m.payload.settings) || {});
+        break;
+      case "propertyInspectorDidAppear":
+      case "sendToPlugin":
+        send({ event: "sendToPropertyInspector", context: ctx, action: m.action, payload: { profiles: state ? state.profiles : null, rescue: state ? state.rescue : null } });
+        break;
+    }
+  }
+
+  function profileName(id) {
+    const p = state && state.profiles.find(p => p.id === id);
+    return p ? p.name : null;
+  }
+
+  function refresh(ctx) {
+    const k = keys[ctx];
+    if (!k) return;
+    const s = k.settings;
+    if (k.action === RESCUE) {
+      if (s.showName !== false) send({ event: "setTitle", context: ctx, payload: { title: "Rescue", target: 0 } });
+      return;
+    }
+    if (k.action === SOUND) {
+      const on = !!(state && state.soundFollows);
+      send({ event: "setState", context: ctx, payload: { state: on ? 1 : 0 } });
+      if (s.showName !== false) {
+        let title = on ? "Sound\nfollows" : "Sound\nstays";
+        if (!state) title = "App not\nrunning";
+        else if (!state.soundReady) title = "Set up\nin app";
+        send({ event: "setTitle", context: ctx, payload: { title, target: 0 } });
+      }
+      return;
+    }
+    const active = !!(state && s.profileId && state.active === s.profileId);
+    send({ event: "setState", context: ctx, payload: { state: active ? 1 : 0 } });
+    if (s.showName !== false) {
+      let title = profileName(s.profileId);
+      if (!s.profileId) title = "Pick a\nprofile";
+      else if (!state) title = "App not\nrunning";
+      else if (title === null) title = "Profile\ndeleted";
+      send({ event: "setTitle", context: ctx, payload: { title: wrap(title), target: 0 } });
+    }
+  }
+
+  // Keys fit about 9 characters per line; break long names at a space.
+  function wrap(t) {
+    if (t.includes("\n") || t.length <= 9) return t;
+    const i = t.lastIndexOf(" ", 10);
+    return i > 0 ? t.slice(0, i) + "\n" + t.slice(i + 1) : t;
+  }
+
+  function refreshAll() { Object.keys(keys).forEach(refresh); }
+
+  function press(ctx, action, settings) {
+    let path;
+    if (action === RESCUE) path = "/rescue";
+    else if (action === SOUND) {
+      // Without a sound device for any screen there is nothing to follow: point the user at the app.
+      if (state && !state.soundReady) { send({ event: "showAlert", context: ctx }); return; }
+      path = "/sound-follow?on=toggle";
+    }
+    else if (settings.profileId) path = "/switch?id=" + encodeURIComponent(settings.profileId);
+    else { send({ event: "showAlert", context: ctx }); return; }
+    fetch(url(path), { method: "POST" })
+      .then(r => { if (!r.ok) throw new Error(r.status); })
+      .catch(() => send({ event: "showAlert", context: ctx }));
+  }
+</script>
+</body>
+</html>

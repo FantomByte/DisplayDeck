@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { margin: 0; padding: 8px 10px; background: #2d2d2d; color: #d8d8d8; font: 9pt "Segoe UI", sans-serif; }
+    .row { display: flex; align-items: center; margin: 6px 0; }
+    .row label { width: 92px; flex: none; color: #969696; }
+    select { flex: 1; background: #3d3d3d; color: #d8d8d8; border: none; border-radius: 3px; height: 26px; padding: 0 6px; font: inherit; }
+    input[type=checkbox] { margin: 0 6px 0 0; }
+    .note { color: #969696; margin: 8px 0 0 92px; line-height: 1.4; }
+    .warn { color: #e0a84a; }
+  </style>
+</head>
+<body>
+  <div class="row" id="profileRow">
+    <label for="profile">Profile</label>
+    <select id="profile"><option value="">Loading…</option></select>
+  </div>
+  <div class="row">
+    <label></label>
+    <input type="checkbox" id="showName" /><span id="nameLabel">Show the profile name on the key</span>
+  </div>
+  <div class="note" id="note"></div>
+
+<script>
+  "use strict";
+  let ws = null, uuid = null, action = null, settings = {};
+  const $ = id => document.getElementById(id);
+
+  // Called by Stream Deck when the settings panel opens.
+  function connectElgatoStreamDeckSocket(port, inUuid, registerEvent, info, actionInfo) {
+    uuid = inUuid;
+    const a = JSON.parse(actionInfo);
+    action = a.action;
+    settings = (a.payload && a.payload.settings) || {};
+    $("showName").checked = settings.showName !== false;
+    const rescue = action.endsWith(".rescue"), sound = action.endsWith(".soundfollow");
+    $("profileRow").style.display = rescue || sound ? "none" : "flex";
+    $("nameLabel").textContent = sound ? "Show on or off on the key" : rescue ? "Show Rescue on the key" : "Show the profile name on the key";
+    $("note").textContent = rescue
+      ? "Goes back to the rescue profile set in the app (Settings › General), without asking to keep it. If that fails, every screen is turned on."
+      : sound
+      ? "Turns Sound follows the window on or off. The key lights up while it is on. Choose which screen gets which sound device in the app (Settings › General)."
+      : "The key lights up while this profile is active, however it was switched.";
+
+    ws = new WebSocket("ws://127.0.0.1:" + port);
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ event: registerEvent, uuid }));
+      ws.send(JSON.stringify({ event: "sendToPlugin", action, context: uuid, payload: { want: "profiles" } }));
+    };
+    ws.onmessage = e => {
+      const m = JSON.parse(e.data);
+      if (m.event === "sendToPropertyInspector") fill(m.payload.profiles);
+      if (m.event === "didReceiveSettings") settings = m.payload.settings || {};
+    };
+  }
+
+  function fill(profiles) {
+    const sel = $("profile");
+    sel.innerHTML = "";
+    if (!profiles) {
+      sel.add(new Option("Start the app first", ""));
+      $("note").innerHTML = '<span class="warn">DisplayDeck isn\'t running, or the plugin was installed for another copy. Start the app, or reinstall the plugin from its Stream Deck page.</span>';
+      return;
+    }
+    sel.add(new Option("Choose a profile…", ""));
+    for (const p of profiles) sel.add(new Option(p.hotkey ? p.name + "   (" + p.hotkey + ")" : p.name, p.id));
+    sel.value = settings.profileId || "";
+  }
+
+  function save() {
+    ws.send(JSON.stringify({ event: "setSettings", context: uuid, payload: settings }));
+  }
+
+  $("profile").addEventListener("change", e => { settings.profileId = e.target.value || undefined; save(); });
+  $("showName").addEventListener("change", e => { settings.showName = e.target.checked; save(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+<ui:FluentWindow
+    x:Class="DisplayDeck.UI.KeepLayoutWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="Keep this display layout?"
+    Width="440"
+    SizeToContent="Height"
+    ResizeMode="NoResize"
+    ShowInTaskbar="True"
+    Topmost="True"
+    ExtendsContentIntoTitleBar="True"
+    WindowBackdropType="Mica"
+    WindowCornerPreference="Round"
+    WindowStartupLocation="Manual"
+    Icon="pack://application:,,,/Assets/app.ico">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Margin="24,24,24,20">
+            <TextBlock Text="Keep this display layout?" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <TextBlock x:Name="Message" Margin="0,12,0,0" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <ProgressBar x:Name="Countdown" Margin="0,16,0,0" Height="4" Minimum="0" />
+        </StackPanel>
+        <Border Grid.Row="1" Padding="24,16" BorderThickness="0,1,0,0"
+                BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ui:Button x:Name="KeepButton" Content="Keep changes" Appearance="Primary" HorizontalAlignment="Stretch" Click="Keep_Click" />
+                <ui:Button Grid.Column="2" x:Name="RevertButton" HorizontalAlignment="Stretch" IsCancel="True" Click="Revert_Click" />
+            </Grid>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

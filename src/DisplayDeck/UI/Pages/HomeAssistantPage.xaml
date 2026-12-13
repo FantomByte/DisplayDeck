@@ -1,0 +1,98 @@
+<Page
+    x:Class="DisplayDeck.UI.Pages.HomeAssistantPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="Home Assistant">
+    <StackPanel Style="{StaticResource PageRoot}">
+        <TextBlock Style="{StaticResource PageHeader}" Text="Home Assistant" />
+
+        <ui:CardControl Icon="{ui:SymbolIcon PlugConnected24}">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Connect to Home Assistant" />
+                    <TextBlock Style="{StaticResource CardDescription}" Text="Adds this PC to Home Assistant over MQTT, with a profile picker and a button for each profile." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch x:Name="EnabledSwitch" Click="Enabled_Click" />
+        </ui:CardControl>
+
+        <ui:InfoBar x:Name="Status" Margin="0,8,0,0" IsClosable="False" />
+
+        <TextBlock Style="{StaticResource SectionHeader}" Text="MQTT broker" />
+        <ui:CardExpander Icon="{ui:SymbolIcon Server24}" IsExpanded="True">
+            <ui:CardExpander.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Connection" />
+                    <TextBlock Style="{StaticResource CardDescription}" Text="With the Mosquitto broker app, a Home Assistant user works as the MQTT login." />
+                </StackPanel>
+            </ui:CardExpander.Header>
+            <Grid Margin="40,4,8,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="160" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource CardDescription}" Text="Broker address" Margin="0,0,0,6" />
+                <ui:TextBox Grid.Row="1" Grid.Column="0" x:Name="HostBox" PlaceholderText="e.g. 192.168.1.10 or homeassistant.local" />
+                <TextBlock Grid.Row="0" Grid.Column="2" Style="{StaticResource CardDescription}" Text="Port" Margin="0,0,0,6" />
+                <ui:NumberBox Grid.Row="1" Grid.Column="2" x:Name="PortBox" Minimum="1" Maximum="65535" MaxDecimalPlaces="0" SpinButtonPlacementMode="Hidden" />
+
+                <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource CardDescription}" Text="Username" Margin="0,16,0,6" />
+                <ui:TextBox Grid.Row="3" Grid.Column="0" x:Name="UserBox" />
+                <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource CardDescription}" Text="Password" Margin="0,16,0,6" />
+                <ui:PasswordBox Grid.Row="3" Grid.Column="2" x:Name="PasswordBox" />
+
+                <StackPanel Grid.Row="5" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                    <ui:Button Content="Save and connect" Appearance="Primary" Icon="{ui:SymbolIcon PlugConnected24}" Click="Save_Click" />
+                </StackPanel>
+            </Grid>
+        </ui:CardExpander>
+
+        <ui:CardExpander Icon="{ui:SymbolIcon Code24}" Margin="0,4,0,0">
+            <ui:CardExpander.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Advanced" />
+                    <TextBlock Style="{StaticResource CardDescription}" Text="Node ID and discovery prefix. The defaults work for most setups." />
+                </StackPanel>
+            </ui:CardExpander.Header>
+            <Grid Margin="40,4,8,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource CardDescription}" Text="Node ID (used in entity IDs and topics)" Margin="0,0,0,6" />
+                <ui:TextBox Grid.Row="1" Grid.Column="0" x:Name="NodeBox" />
+                <TextBlock Grid.Row="0" Grid.Column="2" Style="{StaticResource CardDescription}" Text="Discovery prefix" Margin="0,0,0,6" />
+                <ui:TextBox Grid.Row="1" Grid.Column="2" x:Name="PrefixBox" PlaceholderText="homeassistant" />
+                <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Style="{StaticResource CardDescription}" Margin="0,12,0,0"
+                           Text="Changes here take effect when you select Save and connect." />
+            </Grid>
+        </ui:CardExpander>
+
+        <TextBlock Style="{StaticResource SectionHeader}" Text="In Home Assistant" />
+        <ui:CardControl Icon="{ui:SymbolIcon Home24}">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="DeviceTitle" Style="{StaticResource CardTitle}" />
+                    <TextBlock x:Name="DeviceDescription" Style="{StaticResource CardDescription}" />
+                </StackPanel>
+            </ui:CardControl.Header>
+        </ui:CardControl>
+    </StackPanel>
+</Page>

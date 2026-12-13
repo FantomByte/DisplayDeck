@@ -1,0 +1,207 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace DisplayDeck.Config;
+
+public sealed class LayoutEntry
+{
+    public string HardwareId { get; set; } = "";      // EDID ID, e.g. GSM780D
+    public string DevicePath { get; set; } = "";      // full target path; tells identical monitors apart
+    public string Name { get; set; } = "";            // friendly label
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public int RefreshHz { get; set; }
+    public bool Primary { get; set; }
+    /// <summary>Turn HDR on or off when switching; null leaves it as it is.</summary>
+    public bool? Hdr { get; set; }
+    /// <summary>Display scaling in percent (100, 125, 150…); null leaves it as it is.</summary>
+    public int? Scale { get; set; }
+    /// <summary>Brightness in percent, set over DDC/CI; null leaves it as it is.</summary>
+    public int? Brightness { get; set; }
+    /// <summary>MCCS input source code set over DDC/CI (e.g. 0x11 = HDMI 1); null leaves it as it is.</summary>
+    public int? Input { get; set; }
+
+    [JsonIgnore] public string Label => string.IsNullOrWhiteSpace(Name) ? HardwareId : $"{Name} ({HardwareId})";
+}
+
+public sealed class Profile
+{
+    public string Id { get; set; } = "";              // stable slug, used for MQTT unique IDs and the CLI
+    public string Name { get; set; } = "";            // shown in the tray and Home Assistant
+    public string? Hotkey { get; set; }               // e.g. "Ctrl+Alt+Win+1"
+    public List<LayoutEntry> Layout { get; set; } = new();
+
+    /// <summary>Playback device to make the default; null leaves the sound output as it is.</summary>
+    public string? AudioDeviceId { get; set; }
+    public string? AudioDeviceName { get; set; }
+    /// <summary>Volume of the sound output in percent after switching; null leaves it as it is.</summary>
+    public int? Volume { get; set; }
+    /// <summary>Recording device to make the default microphone; null leaves it as it is.</summary>
+    public string? MicDeviceId { get; set; }
+    public string? MicDeviceName { get; set; }
+
+    /// <summary>Command, program or URL to run after switching to this profile (e.g. steam://open/bigpicture).</summary>
+    public string? StartCommand { get; set; }
+    /// <summary>Command to run when switching from this profile to another one (e.g. steam://close/bigpicture).</summary>
+    public string? StopCommand { get; set; }
+    /// <summary>When switching away, close the program StartCommand started (if no StopCommand is set).</summary>
+    public bool CloseOnLeave { get; set; }
+
+    /// <summary>Show the "keep this layout?" countdown after switching to this profile (if enabled in General).</summary>
+    public bool ConfirmLayout { get; set; } = true;
+
+    /// <summary>Program names (e.g. "moonlight") that switch to this profile when one of them starts.</summary>
+    public List<string>? AutoSwitchPrograms { get; set; }
+    /// <summary>Switch back to the previous profile once all of AutoSwitchPrograms have closed.</summary>
+    public bool AutoSwitchBack { get; set; } = true;
+
+    /// <summary>"eldenring.exe", "C:\Games\x.exe" or "\"…\"" → "eldenring".</summary>
+    public static string ProgramName(string s) => Path.GetFileNameWithoutExtension(s.Trim().Trim('"').Trim());
+}
+
+public sealed class MqttSettings
+{
+    public bool Enabled { get; set; }
+    public string Host { get; set; } = "";
+    public int Port { get; set; } = 1883;
+    public string Username { get; set; } = "";
+    /// <summary>Password encrypted with Windows DPAPI for the current user (base64). Never stored in plain text.</summary>
+    public string ProtectedPassword { get; set; } = "";
+    public string DiscoveryPrefix { get; set; } = "homeassistant";
+    /// <summary>Node ID used in topics and unique IDs. Defaults to the computer name.</summary>
+    public string NodeId { get; set; } = "";
+
+    [JsonIgnore]
+    public string Password
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(ProtectedPassword)) return "";
+            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(ProtectedPassword), Entropy, DataProtectionScope.CurrentUser)); }
+            catch { return ""; } // config copied from another user/PC: password must be re-entered
+        }
+        set => ProtectedPassword = string.IsNullOrEmpty(value) ? "" :
+            Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), Entropy, DataProtectionScope.CurrentUser));
+    }
+
+    [JsonIgnore] public string EffectiveNodeId => string.IsNullOrWhiteSpace(NodeId) ? Environment.MachineName.ToLowerInvariant() : NodeId.Trim().ToLowerInvariant();
+
+    // Must stay the same as before the rename, or saved passwords can't be read.
+    static readonly byte[] Entropy = Encoding.UTF8.GetBytes("SmartDisplayProfileSwitcher.mqtt");
+}
+
+public sealed class AppConfig
+{
+    public List<Profile> Profiles { get; set; } = new();
+    public MqttSettings Mqtt { get; set; } = new();
+    public int PollSeconds { get; set; } = 5;
+    public bool ShowNotifications { get; set; } = true;
+    /// <summary>When to ask "keep this layout?" after a switch: Off, Local (hotkey, tray, settings) or Always.</summary>
+    public string ConfirmMode { get; set; } = "Local";
+    public int ConfirmSeconds { get; set; } = 15;
+    public bool CheckForUpdates { get; set; } = true;
+    public string? SkippedVersion { get; set; }
+    /// <summary>Put windows back where they were when switching back to a profile.</summary>
+    public bool RestoreWindows { get; set; } = true;
+    /// <summary>Profile to switch to when no screen is on (e.g. the virtual display); null does nothing.</summary>
+    public string? FallbackProfileId { get; set; }
+    /// <summary>Port on 127.0.0.1 for the Stream Deck plugin.</summary>
+    public int StreamDeckPort { get; set; } = 47821;
+    /// <summary>Secret the Stream Deck plugin sends with every request; created on first start.</summary>
+    public string? ApiToken { get; set; }
+
+    /// <summary>Shortcut that always works, even if other hotkeys clash: back to the rescue profile without asking.</summary>
+    public string RescueHotkey { get; set; } = "Ctrl+Alt+Win+Home";
+    /// <summary>Profile the rescue shortcut switches to; null picks the profile called "Default", else the first one.</summary>
+    public string? RescueProfileId { get; set; }
+
+    /// <summary>The profile the rescue shortcut goes to.</summary>
+    public Profile? RescueProfile => RescueProfileId == "*all" ? null :
+        Profiles.FirstOrDefault(p => p.Id == RescueProfileId)
+        ?? Profiles.FirstOrDefault(p => string.Equals(p.Name, "Default", StringComparison.OrdinalIgnoreCase))
+        ?? Profiles.FirstOrDefault();
+
+    /// <summary>Send a listed program's sound to the sound device of the screen its window is on.</summary>
+    public bool SoundFollowsWindow { get; set; }
+    /// <summary>Program names (without .exe) whose sound follows their window.</summary>
+    public List<string>? SoundFollowsPrograms { get; set; }
+    /// <summary>Sound device for each screen, by monitor hardware ID. Screens not listed use the default output.</summary>
+    public List<ScreenSound> ScreenSounds { get; set; } = new();
+
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>Portable: config.json next to the exe. Falls back to %APPDATA% if that folder isn't writable.</summary>
+    public static string Folder { get; } = ResolveFolder();
+    public static string FilePath => Path.Combine(Folder, "config.json");
+
+    static string ResolveFolder()
+    {
+        var exeDir = AppContext.BaseDirectory;
+        try
+        {
+            var probe = Path.Combine(exeDir, ".write-test");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return exeDir;
+        }
+        catch
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var dir = Path.Combine(appData, "DisplayDeck");
+            var oldDir = Path.Combine(appData, "SmartDisplayProfileSwitcher");   // before the rename
+            if (!Directory.Exists(dir) && File.Exists(Path.Combine(oldDir, "config.json"))) dir = oldDir;
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+
+    public static AppConfig Load()
+    {
+        if (!File.Exists(FilePath)) return new AppConfig();
+        return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath), Json) ?? new AppConfig();
+    }
+
+    public void Save()
+    {
+        var tmp = FilePath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+        File.Move(tmp, FilePath, overwrite: true);
+    }
+
+    public Profile? Find(string idOrName) =>
+        Profiles.FirstOrDefault(p => string.Equals(p.Id, idOrName, StringComparison.OrdinalIgnoreCase))
+        ?? Profiles.FirstOrDefault(p => string.Equals(p.Name, idOrName, StringComparison.OrdinalIgnoreCase));
+
+    public static string Slugify(string name)
+    {
+        var sb = new StringBuilder();
+        foreach (var c in name.ToLowerInvariant())
+            sb.Append(char.IsLetterOrDigit(c) ? c : '-');
+        var s = string.Join('-', sb.ToString().Split('-', StringSplitOptions.RemoveEmptyEntries));
+        return s.Length == 0 ? "profile" : s;
+    }
+
+    public string UniqueId(string name, Profile? except = null)
+    {
+        var baseId = Slugify(name); var id = baseId; int n = 2;
+        while (Profiles.Any(p => p != except && string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase))) id = $"{baseId}-{n++}";
+        return id;
+    }
+}
+
+/// <summary>The sound device that plays a program's sound while its window is on this screen.</summary>
+public class ScreenSound
+{
+    public string HardwareId { get; set; } = "";
+    public string? DeviceId { get; set; }
+    public string? DeviceName { get; set; }
+}

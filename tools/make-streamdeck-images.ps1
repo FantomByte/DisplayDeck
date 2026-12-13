@@ -1,7 +1,7 @@
-# Draws the Stream Deck plugin images into src/SmartDisplayProfileSwitcher/StreamDeck/images.
+# Draws the Stream Deck plugin images into src/DisplayDeck/StreamDeck/images.
 # Run from the repository root: pwsh tools/make-streamdeck-images.ps1
 Add-Type -AssemblyName System.Drawing
-$out = Join-Path $PSScriptRoot '..\src\SmartDisplayProfileSwitcher\StreamDeck\images'
+$out = Join-Path $PSScriptRoot '..\src\DisplayDeck\StreamDeck\images'
 New-Item -ItemType Directory -Force $out | Out-Null
 $out = (Resolve-Path $out).Path
 
@@ -34,6 +34,26 @@ function Draw-Monitor($g, [int]$size, [System.Drawing.Color]$color, [float]$top,
     }
 }
 
+# A speaker with sound waves going right, centred in the upper part of a square.
+function Draw-Speaker($g, [int]$size, [System.Drawing.Color]$color, [float]$top, [float]$scale, [int]$waves = 2) {
+    $s = $size * $scale
+    $x = ($size - $s) / 2; $y = $size * $top
+    $b = New-Object System.Drawing.SolidBrush($color)
+    $pts = [System.Drawing.PointF[]]@(
+        (New-Object System.Drawing.PointF(($x), ($y + $s * 0.32))),
+        (New-Object System.Drawing.PointF(($x + $s * 0.2), ($y + $s * 0.32))),
+        (New-Object System.Drawing.PointF(($x + $s * 0.46), ($y + $s * 0.1))),
+        (New-Object System.Drawing.PointF(($x + $s * 0.46), ($y + $s * 0.9))),
+        (New-Object System.Drawing.PointF(($x + $s * 0.2), ($y + $s * 0.68))),
+        (New-Object System.Drawing.PointF(($x), ($y + $s * 0.68))))
+    $g.FillPolygon($b, $pts)
+    $pen = New-Object System.Drawing.Pen($color, [Math]::Max(1.5, $size * 0.045)); $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+    for ($i = 1; $i -le $waves; $i++) {
+        $r = $s * (0.16 + 0.17 * $i)
+        $g.DrawArc($pen, $x + $s * 0.46 - $r, $y + $s * 0.5 - $r, $r * 2, $r * 2, -45, 90)
+    }
+}
+
 function Save-Image([string]$name, [int]$size, [scriptblock]$draw) {
     $bmp = New-Object System.Drawing.Bitmap($size, $size)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -55,6 +75,9 @@ foreach ($pair in @(@('', 72), @('@2x', 144))) {
     Save-Image "key-off$sfx.png" $n { param($g, $n) $g.Clear($dark); Draw-Monitor $g $n $grey 0.16 0.5 }
     # Key, active: accent blue with a white monitor and a check mark
     Save-Image "key-on$sfx.png" $n { param($g, $n) $g.Clear($blue); Draw-Monitor $g $n $white 0.16 0.5 -Check -checkColor $white }
+    # Sound follows the window: grey speaker when off, white on blue when on
+    Save-Image "key-sound-off$sfx.png" $n { param($g, $n) $g.Clear($dark); Draw-Speaker $g $n $grey 0.14 0.46 }
+    Save-Image "key-sound-on$sfx.png" $n { param($g, $n) $g.Clear($blue); Draw-Speaker $g $n $white 0.14 0.46 }
     # Rescue key: dark with an amber monitor and a return arrow
     Save-Image "key-rescue$sfx.png" $n {
         param($g, $n) $g.Clear($dark); Draw-Monitor $g $n $amber 0.16 0.5
@@ -72,6 +95,7 @@ foreach ($pair in @(@('', 72), @('@2x', 144))) {
 foreach ($pair in @(@('', 20), @('@2x', 40))) {
     Save-Image "action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Monitor $g $n $white 0.12 0.9 -Check -checkColor $white }
     Save-Image "rescue-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Monitor $g $n $white 0.12 0.9 }
+    Save-Image "sound-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Speaker $g $n $white 0.08 0.84 }
 }
 foreach ($pair in @(@('', 28), @('@2x', 56))) {
     Save-Image "plugin$($pair[0]).png" $pair[1] { param($g, $n) Draw-Monitor $g $n $white 0.12 0.9 -Check -checkColor $white }

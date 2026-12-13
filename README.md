@@ -1,6 +1,8 @@
 <img src="docs/icon.png" width="96" align="right" alt="">
 
-# Smart Display Profile Switcher
+# DisplayDeck
+
+**A Smarter Display Profile Switcher.** Formerly *Smart Display Profile Switcher*.
 
 A small portable Windows tray app that switches between sets of monitors: all screens, just the TV, the main three, everything except one, or a virtual display only (headless). Each profile can have a global hotkey, and the profiles show up in **Home Assistant** over MQTT so you can switch remotely.
 
@@ -31,7 +33,7 @@ The interface follows the Windows 11 Fluent design: a Mica settings window with 
 
 ## Getting started
 
-1. Download `SmartDisplayProfileSwitcher-win-x64.zip` from [Releases](../../releases), unzip it to a folder you can write to (e.g. `C:\Tools\SmartDisplayProfileSwitcher`), and run the exe. Windows will probably warn you the first time; see [below](#windows-protected-your-pc).
+1. Download `DisplayDeck-win-x64.zip` from [Releases](../../releases), unzip it to a folder you can write to (e.g. `C:\Tools\DisplayDeck`), and run the exe. Windows will probably warn you the first time; see [below](#windows-protected-your-pc).
 2. On first run it saves your current layout as a profile called *Current layout* and opens Settings.
 3. For each setup you want: arrange the screens in **Windows Settings › System › Display** (turn monitors on/off, drag them into place, pick the main display, set the refresh rate), then click the tray icon › **Save current layout** (or **Profiles › Save layout** in Settings)
 4. In **Settings › Profiles**, open a profile's **…** menu › **Add hotkey** and press the key combination
@@ -41,7 +43,7 @@ To change a profile later, arrange the screens and use **Update from current lay
 
 ### "Windows protected your PC"
 
-The exe isn't code-signed, so the first time you run a download of it, Microsoft Defender SmartScreen may show **Windows protected your PC**. Click **More info**, check that the app is *SmartDisplayProfileSwitcher.exe*, then click **Run anyway**. Windows remembers that choice for this exe.
+The exe isn't code-signed, so the first time you run a download of it, Microsoft Defender SmartScreen may show **Windows protected your PC**. Click **More info**, check that the app is *DisplayDeck.exe*, then click **Run anyway**. Windows remembers that choice for this exe.
 
 You can also clear the warning before running it: right-click the downloaded zip › **Properties** › tick **Unblock** › **OK**, then unzip. Updates installed from **Settings › About** don't show the warning.
 
@@ -133,9 +135,10 @@ MQTT topics (node ID defaults to the lowercase computer name):
 
 ## Stream Deck
 
-**Settings › Stream Deck › Install plugin** adds a **Display Profiles** category to the Stream Deck app:
+**Settings › Stream Deck › Install plugin** adds a **DisplayDeck** category to the Stream Deck app:
 
 - **Switch profile**: choose a profile for the key. The key turns blue with a check mark while that profile is active, however it was switched (hotkey, tray, Home Assistant, a program starting…), and shows *App not running* when the app isn't running.
+- **Sound follows the window**: turns that setting on or off. The key lights up while it's on, and says *Set up in app* until a screen has a sound device.
 - **Rescue**: the same as the rescue shortcut.
 
 The plugin talks to the app over `127.0.0.1` only, with a secret key that is written into the plugin when you install it. After moving `config.json` to another PC, click **Reinstall plugin**. If port `47821` is taken by another program, change `streamDeckPort` in `config.json`, restart the app and reinstall the plugin.
@@ -145,12 +148,12 @@ Without the plugin, keys can still switch profiles (but not light up) with a **H
 ## Command line
 
 ```
-SmartDisplayProfileSwitcher.exe                 start in the tray (or open Settings if already running)
-SmartDisplayProfileSwitcher.exe <profile>       switch by id or name (handled by the running app if there is one)
-SmartDisplayProfileSwitcher.exe --rescue        back to the rescue profile, or every screen on if that fails
-SmartDisplayProfileSwitcher.exe --list          list profiles, * marks the active one
-SmartDisplayProfileSwitcher.exe --audio         list sound output devices and microphones
-SmartDisplayProfileSwitcher.exe --status        list monitors and their current state
+DisplayDeck.exe               start in the tray (or open Settings if already running)
+DisplayDeck.exe <profile>     switch by id or name (handled by the running app if there is one)
+DisplayDeck.exe --rescue      back to the rescue profile, or every screen on if that fails
+DisplayDeck.exe --list        list profiles, * marks the active one
+DisplayDeck.exe --audio       list sound output devices and microphones
+DisplayDeck.exe --status      list monitors and their current state
 ```
 
 ## Files
@@ -160,17 +163,17 @@ SmartDisplayProfileSwitcher.exe --status        list monitors and their current 
 | `config.json` | Profiles, hotkeys, MQTT settings. Safe to edit by hand while the app is closed. |
 | `switcher.log` | What happened and why, for troubleshooting. |
 
-If the exe's folder isn't writable (e.g. Program Files), these go to `%APPDATA%\SmartDisplayProfileSwitcher` instead.
+If the exe's folder isn't writable (e.g. Program Files), these go to `%APPDATA%\DisplayDeck` instead.
 
 ## Building
 
 Requires the .NET 10 SDK.
 
 ```
-dotnet publish src/SmartDisplayProfileSwitcher -c Release -o publish
+dotnet publish src/DisplayDeck -c Release -o publish
 ```
 
-This produces a self-contained single `SmartDisplayProfileSwitcher.exe` in `publish/`. Pushing a tag like `v1.0.0` builds it on GitHub Actions and attaches the zip to a release.
+This produces a self-contained single `DisplayDeck.exe` in `publish/`. Pushing a tag like `v1.0.0` builds it on GitHub Actions and attaches the zip to a release.
 
 ## License
 

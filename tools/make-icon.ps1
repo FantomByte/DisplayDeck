@@ -1,5 +1,5 @@
 # Draws the app icon (two overlapping monitors, one per profile) and writes
-# src/SmartDisplayProfileSwitcher/Assets/app.ico plus a 256 px PNG for the README.
+# src/DisplayDeck/Assets/app.ico plus a 256 px PNG for the README.
 # Run from the repo root:  pwsh tools/make-icon.ps1
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'Stop'
@@ -69,7 +69,7 @@ function Render([int]$size) {
 }
 
 $root = Split-Path $PSScriptRoot -Parent
-$assets = Join-Path $root 'src/SmartDisplayProfileSwitcher/Assets'
+$assets = Join-Path $root 'src/DisplayDeck/Assets'
 New-Item -ItemType Directory -Force $assets | Out-Null
 
 $sizes = 16, 20, 24, 32, 40, 48, 64, 128, 256
