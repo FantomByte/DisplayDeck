@@ -42,6 +42,14 @@ public sealed class Profile
 
     /// <summary>Show the "keep this layout?" countdown after switching to this profile (if enabled in General).</summary>
     public bool ConfirmLayout { get; set; } = true;
+
+    /// <summary>Program names (e.g. "moonlight") that switch to this profile when one of them starts.</summary>
+    public List<string>? AutoSwitchPrograms { get; set; }
+    /// <summary>Switch back to the previous profile once all of AutoSwitchPrograms have closed.</summary>
+    public bool AutoSwitchBack { get; set; } = true;
+
+    /// <summary>"eldenring.exe", "C:\Games\x.exe" or "\"…\"" → "eldenring".</summary>
+    public static string ProgramName(string s) => Path.GetFileNameWithoutExtension(s.Trim().Trim('"').Trim());
 }
 
 public sealed class MqttSettings
@@ -85,8 +93,12 @@ public sealed class AppConfig
     public int ConfirmSeconds { get; set; } = 15;
     public bool CheckForUpdates { get; set; } = true;
     public string? SkippedVersion { get; set; }
+    /// <summary>Put windows back where they were when switching back to a profile.</summary>
+    public bool RestoreWindows { get; set; } = true;
+    /// <summary>Profile to switch to when no screen is on (e.g. the virtual display); null does nothing.</summary>
+    public string? FallbackProfileId { get; set; }
 
-    static readonly JsonSerializerOptions Json = new()
+    public static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,

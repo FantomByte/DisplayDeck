@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -33,6 +34,11 @@ public sealed class AppController
     string? _bridgeKey;
     bool _switching;
     string? _lastSwitchedId;   // preferred when several profiles use the same screens
+    readonly System.Windows.Threading.DispatcherTimer _watch = new() { Interval = TimeSpan.FromSeconds(3) };
+    HashSet<string>? _triggered;                                   // profiles whose programs were running at the last look
+    readonly Dictionary<string, string?> _autoReturnTo = new();    // profile switched to by a program → where to go back
+    DateTime? _noScreenSince;
+    bool _fallbackTried;
     SettingsWindow? _settings;
     TrayFlyout? _flyout;
     DateTime _flyoutClosedAt;
@@ -73,6 +79,8 @@ public sealed class AppController
         ApplyConfig();
         _poll.Tick += (_, _) => RefreshCurrent();
         _poll.Start();
+        _watch.Tick += (_, _) => WatchTick();
+        _watch.Start();
         _ = Task.Run(() => PipeServerAsync(_cts.Token));
         Updater.CleanUp();
         _icon.BalloonTipClicked += (_, _) => { if (AvailableUpdate is not null) OpenSettings(typeof(Pages.AboutPage)); };
@@ -214,7 +222,11 @@ public sealed class AppController
         bool changing = previous?.Id != p.Id;
         try
         {
-            if (changing && previous is not null) ProgramRunner.OnLeave(previous);
+            if (changing && previous is not null)
+            {
+                if (_config.RestoreWindows && !string.IsNullOrEmpty(previous.Id)) WindowLayouts.Save(previous.Id);
+                ProgramRunner.OnLeave(previous);
+            }
             await DisplayManager.ApplyAsync(p);
             if (!string.IsNullOrEmpty(p.AudioDeviceId))
             {
@@ -228,6 +240,7 @@ public sealed class AppController
                 catch (Exception ex) { Notify($"Couldn't start the program for {p.Name}", ex.Message, Forms.ToolTipIcon.Warning); }
             }
             _lastSwitchedId = string.IsNullOrEmpty(p.Id) ? null : p.Id;
+            if (changing && _config.RestoreWindows && !string.IsNullOrEmpty(p.Id) && WindowLayouts.Has(p.Id)) _ = RestoreWindowsAsync(p.Id);
             return true;
         }
         catch (Exception ex)
@@ -237,6 +250,65 @@ public sealed class AppController
             return false;
         }
         finally { _switching = false; SwitchingToId = null; }
+    }
+
+    /// <summary>Windows moves windows around for a few seconds after screens change; put them back after it settles, twice.</summary>
+    static async Task RestoreWindowsAsync(string profileId)
+    {
+        await Task.Delay(1500);
+        WindowLayouts.Restore(profileId);
+        await Task.Delay(3000);
+        WindowLayouts.Restore(profileId);
+    }
+
+    // ---------- automatic switching ----------
+
+    void WatchTick()
+    {
+        if (_config.FallbackProfileId is not null)
+        {
+            try { CheckFallback(DisplayManager.GetMonitors()); } catch (Exception ex) { Log.Warn("Fallback check: " + ex.Message); }
+        }
+        else { _noScreenSince = null; _fallbackTried = false; }
+        if (_switching) return;   // look again next time, so a program that starts mid-switch isn't missed
+
+        var watched = _config.Profiles.Where(p => p.AutoSwitchPrograms is { Count: > 0 }).ToList();
+        if (watched.Count == 0) { _triggered = null; return; }
+        var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pr in Process.GetProcesses()) { try { running.Add(pr.ProcessName); } catch { } finally { pr.Dispose(); } }
+        var now = watched.Where(p => p.AutoSwitchPrograms!.Any(running.Contains)).Select(p => p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var before = _triggered;
+        _triggered = now;
+        if (before is null) return;   // first look: programs that were already running don't count as starting
+
+        foreach (var p in watched)
+        {
+            bool on = now.Contains(p.Id), wasOn = before.Contains(p.Id);
+            if (on && !wasOn)
+            {
+                if (CurrentProfileId == p.Id) continue;
+                var prog = p.AutoSwitchPrograms!.First(running.Contains);
+                _autoReturnTo[p.Id] = CurrentProfileId;
+                _ = SwitchAsync(p.Id, $"{prog} starting");
+                return;   // one switch at a time
+            }
+            if (!on && wasOn && _autoReturnTo.Remove(p.Id, out var back) && p.AutoSwitchBack && back is not null && CurrentProfileId == p.Id)
+            {
+                _ = SwitchAsync(back, $"programs for '{p.Name}' closing");
+                return;
+            }
+        }
+    }
+
+    void CheckFallback(List<MonitorInfo> monitors)
+    {
+        var fb = _config.Find(_config.FallbackProfileId!);
+        if (fb is null || _switching || monitors.Any(m => m.Active)) { _noScreenSince = null; _fallbackTried = false; return; }
+        _noScreenSince ??= DateTime.UtcNow;
+        if (_fallbackTried || DateTime.UtcNow - _noScreenSince < TimeSpan.FromSeconds(10)) return;
+        _fallbackTried = true;   // once per time without screens, so a failing fallback doesn't loop
+        Log.Info($"No screen has been on for 10 seconds; switching to '{fb.Name}'.");
+        _ = SwitchAsync(fb.Id, "no screen on");
     }
 
     void RefreshCurrent(bool force = false)
@@ -404,6 +476,8 @@ public sealed class AppController
                 else if (line == "flyout") _ = ui.BeginInvoke(ToggleFlyout);
                 else if (line is "keep-layout" or "revert-layout") { var keep = line == "keep-layout"; _ = ui.BeginInvoke(() => KeepLayoutWindow.Answer(keep)); }
                 else if (line.StartsWith("apply-local ")) { var id = line[12..].Trim(); _ = ui.BeginInvoke(() => _ = SwitchAsync(id, "tray")); }
+                else if (line.StartsWith("export ")) { var path = line[7..].Trim(); _ = ui.BeginInvoke(() => ProfileTransfer.Export(path, _config.Profiles)); }
+                else if (line.StartsWith("import-copies ")) { var path = line[14..].Trim(); _ = ui.BeginInvoke(() => { var r = default(ProfileTransfer.Result); Update(c => r = ProfileTransfer.Merge(c, ProfileTransfer.Read(path), replace: false)); Log.Info($"Imported: {r!.Added} added, {r.Replaced} replaced, {r.HotkeysDropped} hotkeys dropped."); }); }
                 else if (line == "new-profile") _ = ui.BeginInvoke(() => OpenSettings(typeof(Pages.ProfilesPage), promptNewProfile: true));
             }
             catch (OperationCanceledException) { break; }
@@ -417,6 +491,7 @@ public sealed class AppController
     {
         _cts.Cancel();
         _poll.Stop();
+        _watch.Stop();
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _hotkeys.Dispose();
         if (_bridge is not null) { try { _bridge.DisposeAsync().AsTask().Wait(3000); } catch { } }

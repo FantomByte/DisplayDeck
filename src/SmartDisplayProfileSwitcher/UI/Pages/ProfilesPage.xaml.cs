@@ -192,6 +192,22 @@ public partial class ProfilesPage : Page
         root.Children.Add(SettingRow(SymbolRegular.Stop24, "When switching to another profile, run",
             "Undo what the profile started, e.g. steam://close/bigpicture.", stopPanel, stacked: true));
 
+        // ----- automatic switching -----
+        root.Children.Add(Divider());
+        var autoPanel = new StackPanel { MinWidth = 380 };
+        autoPanel.Children.Add(ProgramListBox(p.AutoSwitchPrograms, list => App.Update(c => c.Find(p.Id)!.AutoSwitchPrograms = list)));
+        var backBox = new CheckBox
+        {
+            Content = "Switch back to the previous profile when they close",
+            IsChecked = p.AutoSwitchBack,
+            Margin = new Thickness(0, 6, 0, 0),
+            IsEnabled = p.AutoSwitchPrograms is { Count: > 0 },
+        };
+        backBox.Click += (_, _) => App.Update(c => c.Find(p.Id)!.AutoSwitchBack = backBox.IsChecked == true);
+        autoPanel.Children.Add(backBox);
+        root.Children.Add(SettingRow(SymbolRegular.Flash24, "Switch to this profile when a program starts",
+            "For example a game or a streaming app. Separate several programs with commas. You can still switch away while it runs.", autoPanel, stacked: true));
+
         // ----- confirmation -----
         root.Children.Add(Divider());
         var confirm = new ToggleSwitch { IsChecked = p.ConfirmLayout };
@@ -272,6 +288,42 @@ public partial class ProfilesPage : Page
         {
             var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Programs and shortcuts|*.exe;*.lnk;*.bat;*.cmd;*.url|All files|*.*", Title = "Choose a program" };
             if (dlg.ShowDialog() == true) save(dlg.FileName.Contains(' ') ? $"\"{dlg.FileName}\"" : dlg.FileName);
+        };
+        Grid.SetColumn(browse, 1);
+        grid.Children.Add(browse);
+        return grid;
+    }
+
+    FrameworkElement ProgramListBox(List<string>? value, Action<List<string>?> save)
+    {
+        static string Show(IEnumerable<string>? names) => names is null ? "" : string.Join(", ", names.Select(n => n + ".exe"));
+        static List<string>? Parse(string text)
+        {
+            var list = text.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(Profile.ProgramName).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return list.Count == 0 ? null : list;
+        }
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var box = new Wpf.Ui.Controls.TextBox { Text = Show(value), PlaceholderText = "e.g. moonlight.exe, eldenring.exe", ClearButtonEnabled = true };
+        void Commit()
+        {
+            var v = Parse(box.Text);
+            if (Show(v) != Show(value)) save(v);
+        }
+        box.LostKeyboardFocus += (_, _) => Commit();
+        box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Commit(); };
+        grid.Children.Add(box);
+        var browse = new Button { Icon = Ui.Icon(SymbolRegular.Add24), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Add a program" };
+        browse.Click += (_, _) =>
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Programs|*.exe", Title = "Choose a program" };
+            if (dlg.ShowDialog() != true) return;
+            var list = value?.ToList() ?? [];
+            var name = Profile.ProgramName(dlg.FileName);
+            if (!list.Contains(name, StringComparer.OrdinalIgnoreCase)) list.Add(name);
+            save(list);
         };
         Grid.SetColumn(browse, 1);
         grid.Children.Add(browse);

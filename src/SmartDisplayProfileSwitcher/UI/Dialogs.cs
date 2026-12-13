@@ -43,6 +43,15 @@ internal static class Dialogs
         return await d.ShowAsync() == ContentDialogResult.Primary;
     }
 
+    /// <summary>Two choices plus Cancel: returns 1 for primary, 2 for secondary, 0 for Cancel.</summary>
+    public static async Task<int> ChooseAsync(string title, string message, string primary, string secondary)
+    {
+        var d = New(title, new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, primary);
+        d.SecondaryButtonText = secondary;
+        d.IsSecondaryButtonEnabled = true;
+        return await d.ShowAsync() switch { ContentDialogResult.Primary => 1, ContentDialogResult.Secondary => 2, _ => 0 };
+    }
+
     public static Task AlertAsync(string title, string message)
     {
         var d = New(title, new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, "OK", "");

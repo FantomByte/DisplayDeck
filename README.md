@@ -13,6 +13,15 @@ The interface follows the Windows 11 Fluent design: a Mica settings window with 
 - **Home Assistant** via MQTT discovery: a *Display profile* dropdown that shows the current profile, plus a button per profile.
 - **Command line** for Stream Deck, scripts, etc.
 
+<p align="center">
+  <img src="docs/screenshots/profiles.png" width="640" alt="Settings window with the list of profiles">
+</p>
+<p align="center">
+  <img src="docs/screenshots/tray.png" width="300" alt="Tray flyout for switching profiles">
+  &nbsp;
+  <img src="docs/screenshots/keep-layout.png" width="300" alt="Keep this display layout? countdown">
+</p>
+
 ## Requirements
 
 - Windows 10 or 11, x64
@@ -21,13 +30,21 @@ The interface follows the Windows 11 Fluent design: a Mica settings window with 
 
 ## Getting started
 
-1. Download `SmartDisplayProfileSwitcher-win-x64.zip` from [Releases](../../releases), unzip it to a folder you can write to (e.g. `C:\Tools\SmartDisplayProfileSwitcher`), and run the exe.
+1. Download `SmartDisplayProfileSwitcher-win-x64.zip` from [Releases](../../releases), unzip it to a folder you can write to (e.g. `C:\Tools\SmartDisplayProfileSwitcher`), and run the exe. Windows will probably warn you the first time; see [below](#windows-protected-your-pc).
 2. On first run it saves your current layout as a profile called *Current layout* and opens Settings.
 3. For each setup you want: arrange the screens in **Windows Settings › System › Display** (turn monitors on/off, drag them into place, pick the main display, set the refresh rate), then click the tray icon › **Save current layout** (or **Profiles › Save layout** in Settings)
 4. In **Settings › Profiles**, open a profile's **…** menu › **Add hotkey** and press the key combination
 5. Turn on **Start with Windows** in the tray's right-click menu or in **Settings › General**.
 
 To change a profile later, arrange the screens and use **Update from current layout**.
+
+### "Windows protected your PC"
+
+The exe isn't code-signed, so the first time you run a download of it, Microsoft Defender SmartScreen may show **Windows protected your PC**. Click **More info**, check that the app is *SmartDisplayProfileSwitcher.exe*, then click **Run anyway**. Windows remembers that choice for this exe.
+
+You can also clear the warning before running it: right-click the downloaded zip › **Properties** › tick **Unblock** › **OK**, then unzip. Updates installed from **Settings › About** don't show the warning.
+
+If you'd rather not trust a prebuilt exe, [build it yourself](#building) from the source.
 
 > **Headless tip:** in a profile with only the virtual display, all physical screens go dark. Give your "normal" profile a hotkey so you can get back without a screen, or switch back from Home Assistant.
 
@@ -38,11 +55,29 @@ Expand a profile on the **Profiles** page to change, without making a new profil
 - **HDR** per screen: turn it on, off, or leave it as it is.
 - **Sound output**: the playback device to switch to, for example the TV's HDMI audio for *TV only* and your speakers for the desk.
 - **Programs**: something to run when switching to the profile (for example `steam://open/bigpicture`) and something to run when switching away (`steam://close/bigpicture`). **Use Steam Big Picture** fills both in. Alternatively, have the app close the program it started.
+- **Switch automatically when a program starts**: list programs such as `moonlight.exe` or a game, and the app switches to the profile when one of them starts, and back to the previous profile when they all close (if you want). Only the start triggers a switch, so you can still switch away while the program runs.
 - **Ask to keep this layout**: after a switch from a hotkey, the tray or Settings, a countdown goes back to the previous layout (screens, sound and programs) unless you click *Keep changes*, so a layout you can't see never leaves you stuck. Turn it off for layouts you don't watch from the desk, such as the virtual display. **Settings › General** sets when it asks (never, local switches only, or always) and for how long.
+
+<p align="center">
+  <img src="docs/screenshots/profile-options.png" width="640" alt="An expanded profile with HDR, sound output, programs and automatic switching">
+</p>
+
+## More settings
+
+In **Settings › General**:
+
+- **Put windows back**: turning screens off makes Windows pile their windows onto the screens that are left. When you switch back to a profile, the app moves each window that is still open back to the screen and position it had there.
+- **When no screen is on**: if every screen is off or unplugged for 10 seconds, switch to a profile of your choice, typically the virtual display, so remote streaming keeps working.
+- **Export or import profiles**: save your profiles to a file as a backup, or import them on another PC. Monitors are matched by model, so profiles carry over when the monitors are the same. Home Assistant settings and the MQTT password aren't included. Import also accepts a `config.json`.
+
+<p align="center">
+  <img src="docs/screenshots/general.png" width="640" alt="General settings">
+</p>
 
 ## Updates
 
 The app checks GitHub for a new release twice a day and shows a notification. **Settings › About** shows what's new and installs the update with one click: it downloads the release, replaces the exe and restarts. Turn the automatic check off on the same page.
+
 ## Home Assistant
 
 1. In Home Assistant, create a user for the app (Settings › People › Users). With the Mosquitto broker app, Home Assistant users work as MQTT logins.

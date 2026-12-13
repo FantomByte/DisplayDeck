@@ -60,6 +60,26 @@
             </StackPanel>
         </ui:CardExpander>
 
+        <ui:CardControl Icon="{ui:SymbolIcon WindowMultiple20}" Margin="0,4,0,0">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Put windows back" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="When you switch back to a profile, move open windows back to the screens and positions they had there, instead of where Windows piled them." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch x:Name="RestoreWindowsSwitch" Click="RestoreWindows_Click" />
+        </ui:CardControl>
+
+        <ui:CardControl Icon="{ui:SymbolIcon PlugDisconnected24}" Margin="0,4,0,0">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="When no screen is on" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="If every screen is off or unplugged for 10 seconds, switch to this profile, for example the virtual display, so remote streaming still works." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ComboBox x:Name="FallbackBox" MinWidth="250" SelectionChanged="Fallback_SelectionChanged" />
+        </ui:CardControl>
+
         <ui:CardControl Icon="{ui:SymbolIcon Clock24}" Margin="0,4,0,0">
             <ui:CardControl.Header>
                 <StackPanel VerticalAlignment="Center">
@@ -102,6 +122,18 @@
                 <TextBlock x:Name="ConfigPath" Style="{StaticResource CardDescription}" />
             </StackPanel>
         </ui:CardAction>
+        <ui:CardControl Icon="{ui:SymbolIcon ArrowSwap24}" Margin="0,4,0,0">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Export or import profiles" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="Back up your profiles to a file, or bring them to another PC with the same monitors. Home Assistant settings aren't included." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <StackPanel Orientation="Horizontal">
+                <ui:Button Content="Export" Icon="{ui:SymbolIcon ArrowExportUp24}" Margin="0,0,8,0" Click="Export_Click" />
+                <ui:Button Content="Import" Icon="{ui:SymbolIcon ArrowImport24}" Click="Import_Click" />
+            </StackPanel>
+        </ui:CardControl>
         <ui:CardAction Icon="{ui:SymbolIcon DocumentText24}" Margin="0,4,0,0" Click="OpenLog_Click">
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Style="{StaticResource CardTitle}" Text="View log" />

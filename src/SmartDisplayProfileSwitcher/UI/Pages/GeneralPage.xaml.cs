@@ -29,8 +29,66 @@ public partial class GeneralPage : Page
             if ((string)item.Tag == App.Config.ConfirmMode) ConfirmBox.SelectedItem = item;
         if (ConfirmBox.SelectedItem is null) ConfirmBox.SelectedIndex = 1;
         ConfigPath.Text = AppConfig.Folder;
+        RestoreWindowsSwitch.IsChecked = App.Config.RestoreWindows;
+        FallbackBox.Items.Clear();
+        FallbackBox.Items.Add(new System.Windows.Controls.ComboBoxItem { Content = "Do nothing", Tag = "" });
+        foreach (var p in App.Config.Profiles)
+            FallbackBox.Items.Add(new System.Windows.Controls.ComboBoxItem { Content = p.Name, Tag = p.Id });
+        FallbackBox.SelectedIndex = Math.Max(0, App.Config.Profiles.FindIndex(p => p.Id == App.Config.FallbackProfileId) + 1);
         LoadMonitors();
         _loading = false;
+    }
+
+    void RestoreWindows_Click(object sender, RoutedEventArgs e) => App.Update(c => c.RestoreWindows = RestoreWindowsSwitch.IsChecked == true);
+
+    void Fallback_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || FallbackBox.SelectedItem is not System.Windows.Controls.ComboBoxItem { Tag: string id }) return;
+        var v = id.Length == 0 ? null : id;
+        if (v != App.Config.FallbackProfileId) App.Update(c => c.FallbackProfileId = v);
+    }
+
+    // ---------- export / import ----------
+
+    void Export_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog { Title = "Export profiles", FileName = "display-profiles.json", Filter = "Profiles|*.json" };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var n = ProfileTransfer.Export(dlg.FileName, App.Config.Profiles);
+            _ = Dialogs.AlertAsync("Profiles exported", $"Saved {n} profiles to {Path.GetFileName(dlg.FileName)}.");
+        }
+        catch (Exception ex) { _ = Dialogs.AlertAsync("Couldn't export", ex.Message); }
+    }
+
+    async void Import_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Import profiles", Filter = "Profiles or config.json|*.json" };
+        if (dlg.ShowDialog() != true) return;
+        List<Profile> incoming;
+        try { incoming = ProfileTransfer.Read(dlg.FileName); }
+        catch (Exception ex) { await Dialogs.AlertAsync("Couldn't import", "That file isn't a profiles file: " + ex.Message); return; }
+        if (incoming.Count == 0) { await Dialogs.AlertAsync("Nothing to import", "That file has no profiles."); return; }
+
+        var clashes = ProfileTransfer.CountExisting(App.Config, incoming);
+        bool replace = false;
+        if (clashes > 0)
+        {
+            var choice = await Dialogs.ChooseAsync("Import profiles",
+                $"{clashes} of the {incoming.Count} profiles already exist here. Replace them, or keep both and add the imported ones as copies?",
+                "Replace", "Keep both");
+            if (choice == 0) return;
+            replace = choice == 1;
+        }
+        ProfileTransfer.Result? r = null;
+        App.Update(c => r = ProfileTransfer.Merge(c, incoming, replace));
+        Log.Info($"Imported profiles from {dlg.FileName}: {r!.Added} added, {r.Replaced} replaced.");
+        LoadValues();
+        var msg = $"{r.Added} added, {r.Replaced} replaced.";
+        if (r.HotkeysDropped > 0) msg += $" {r.HotkeysDropped} hotkey(s) were left out because another profile already uses them.";
+        msg += " Screens are matched by monitor model, so profiles from another PC work when the monitors are the same.";
+        await Dialogs.AlertAsync("Profiles imported", msg);
     }
 
     void LoadMonitors()
