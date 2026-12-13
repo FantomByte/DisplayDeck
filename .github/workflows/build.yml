@@ -32,10 +32,11 @@ jobs:
 
       # Code signing through SignPath Foundation (free for open source). Runs only once the repository has
       # the variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG and the
-      # secret SIGNPATH_API_TOKEN; without them the build is unsigned, as before. Pull requests are never signed.
+      # secret SIGNPATH_API_TOKEN; without them the build is unsigned, as before. Only release tags are signed;
+      # each request waits for approval in SignPath.
       - name: Upload unsigned build for signing
         id: unsigned
-        if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request'
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.ref_type == 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: DisplayDeck-unsigned
@@ -51,6 +52,7 @@ jobs:
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
           wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800   # time to approve the request in SignPath
           output-artifact-directory: signed
 
       - name: Use the signed exe
