@@ -49,6 +49,13 @@ MQTT topics (node ID defaults to the lowercase computer name):
 | `displayprofiles/<node>/state` | Current profile name (retained), `None` if no match |
 | `displayprofiles/<node>/availability` | `online` / `offline` |
 
+## Stream Deck
+
+**Settings › Stream Deck** explains three ways to put profiles on Stream Deck keys:
+
+1. **Hotkey action:** set the key to send the profile's shortcut (for example Ctrl+Alt+Win+3).
+2. **Shortcuts:** click **Create shortcuts** to make one shortcut per profile, then drag them onto keys.
+3. **Open action:** paste the profile's command (shown on that page, with a Copy button) into System › Open.
 ## Command line
 
 ```
