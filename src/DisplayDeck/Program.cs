@@ -37,7 +37,7 @@ internal static class Program
         // Started by the app itself, with administrator rights, to install or remove the virtual display driver.
         if (first.Equals("--vdd", StringComparison.OrdinalIgnoreCase)) return VirtualDisplayInstaller.Run(args[1..]);
 
-        if (first is "--list" or "--status" or "--audio" or "--help" or "-h" or "/?")
+        if (first is "--list" or "--status" or "--audio" or "--diagnostics" or "--help" or "-h" or "/?")
         {
             AttachConsole(-1);
             Console.WriteLine();
@@ -122,7 +122,7 @@ internal static class Program
     {
         if (what is "--help" or "-h" or "/?")
         {
-            Console.WriteLine("DisplayDeck [--tray | <profile id or name> | --rescue | --workspace <id or name> | --tv on|off|toggle | --list | --status | --audio]");
+            Console.WriteLine("DisplayDeck [--tray | <profile id or name> | --rescue | --workspace <id or name> | --tv on|off|toggle | --list | --status | --audio | --diagnostics]");
             return 0;
         }
         if (what == "--audio")
@@ -136,6 +136,7 @@ internal static class Program
             return 0;
         }
         var cfg = AppConfig.Load();
+        if (what == "--diagnostics") { Console.WriteLine(Diagnostics.Build(cfg)); return 0; }
         var mons = DisplayManager.GetMonitors();
         if (what == "--list")
         {

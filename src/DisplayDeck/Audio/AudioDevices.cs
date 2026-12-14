@@ -109,6 +109,25 @@ public static class AudioDevices
         return list;
     }
 
+    /// <summary>Every connected microphone with its mute state, for the Stream Deck mic key.</summary>
+    public static List<OutputState> GetMics()
+    {
+        var list = new List<OutputState>();
+        foreach (var d in GetRecordingDevices())
+            if (GetLevel(d.Id) is { } l) list.Add(new OutputState(KeyOf(d.Id), d.Id, d.Name, l.Volume, l.Muted, d.IsDefault));
+        return list;
+    }
+
+    /// <summary>A microphone's ID from an ID, a key from KeyOf, a name, or "default".</summary>
+    public static string? ResolveMic(string? device)
+    {
+        var all = GetRecordingDevices();
+        if (string.IsNullOrWhiteSpace(device) || device == "default") return all.FirstOrDefault(d => d.IsDefault)?.Id;
+        return (all.FirstOrDefault(d => d.Id == device)
+            ?? all.FirstOrDefault(d => KeyOf(d.Id) == device)
+            ?? all.FirstOrDefault(d => string.Equals(d.Name, device, StringComparison.OrdinalIgnoreCase)))?.Id;
+    }
+
     /// <summary>A short stable name for a device, safe in MQTT topics and entity IDs.</summary>
     public static string KeyOf(string deviceId) =>
         Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(deviceId)))[..10].ToLowerInvariant();

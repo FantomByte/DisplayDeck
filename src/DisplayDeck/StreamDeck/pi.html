@@ -22,6 +22,14 @@
     <label for="workspace">Workspace</label>
     <select id="workspace"><option value="">Loading…</option></select>
   </div>
+  <div class="row hidden" id="micRow">
+    <label for="mic">Microphone</label>
+    <select id="mic"><option value="default">Loading…</option></select>
+  </div>
+  <div class="row hidden" id="screenRow">
+    <label for="screen">Screen</label>
+    <select id="screen"><option value="all">Loading…</option></select>
+  </div>
   <div class="row hidden" id="modeRow">
     <label for="mode">Pressing</label>
     <select id="mode">
@@ -38,6 +46,15 @@
     <label for="step">Each click</label>
     <select id="step">
       <option value="1">1%</option><option value="2">2%</option><option value="5">5%</option><option value="10">10%</option>
+    </select>
+  </div>
+  <div class="row hidden" id="levelRow">
+    <label for="level">Pushing</label>
+    <select id="level">
+      <option value="10">Switches between 100% and 10%</option><option value="20">Switches between 100% and 20%</option>
+      <option value="30">Switches between 100% and 30%</option><option value="40">Switches between 100% and 40%</option>
+      <option value="50">Switches between 100% and 50%</option><option value="60">Switches between 100% and 60%</option>
+      <option value="75">Switches between 100% and 75%</option>
     </select>
   </div>
   <div class="row hidden" id="labelRow">
@@ -63,10 +80,19 @@
     workspace: "Opens the programs of this workspace and puts each on its screen. Create workspaces in the app (Settings › Workspaces).",
     tv: "The key lights up while the TV is on. Set up the TV in the app (Settings › TV).",
     volume: "On a Stream Deck+ dial: turn to change the volume, push or tap the screen to mute. On a key: press to mute. Each dial controls its own sound output or app, so you can set, say, speakers, headphones and a game side by side. Apps appear while they're playing sound.",
+    mic: "The key shows a struck-out microphone while it is muted, however it was muted. The default microphone follows Windows' choice.",
+    hdr: "The key lights up while HDR is on. With All screens, pressing turns HDR on for every screen that supports it, or off when it is already on everywhere.",
+    brightness: "On a Stream Deck+ dial: turn to change the brightness, push or tap the screen to switch between full and your level. On a key: press for the same. Uses DDC/CI like the monitor's own buttons: it must be on in the monitor's menu. TVs usually don't support it.",
   };
   const labels = {
     switch: "Show the profile name on the key", rescue: "Show Rescue on the key", soundfollow: "Show on or off on the key",
     workspace: "Show the workspace name on the key", tv: "Show the TV's name and state on the key", volume: "Show the name and volume on the key",
+    mic: "Show the microphone and its state on the key", hdr: "Show the screen and HDR state on the key", brightness: "Show the screen and brightness on the key",
+  };
+  const modes = {
+    tv: [["toggle", "Turns the TV on or off"], ["on", "Turns the TV on"], ["off", "Turns the TV off"]],
+    mic: [["toggle", "Mutes or unmutes"], ["on", "Mutes"], ["off", "Unmutes"]],
+    hdr: [["toggle", "Turns HDR on or off"], ["on", "Turns HDR on"], ["off", "Turns HDR off"]],
   };
 
   // Called by Stream Deck when the settings panel opens.
@@ -78,14 +104,22 @@
     const k = kind();
     $("profileRow").classList.toggle("hidden", k !== "switch");
     $("workspaceRow").classList.toggle("hidden", k !== "workspace");
-    $("modeRow").classList.toggle("hidden", k !== "tv");
-    for (const r of ["deviceRow", "stepRow", "labelRow"]) $(r).classList.toggle("hidden", k !== "volume");
+    $("modeRow").classList.toggle("hidden", !modes[k]);
+    if (modes[k]) { $("mode").innerHTML = ""; for (const [v, t] of modes[k]) $("mode").add(new Option(t, v)); }
+    $("deviceRow").classList.toggle("hidden", k !== "volume");
+    $("stepRow").classList.toggle("hidden", k !== "volume" && k !== "brightness");
+    $("labelRow").classList.toggle("hidden", !["volume", "mic", "hdr", "brightness"].includes(k));
+    $("micRow").classList.toggle("hidden", k !== "mic");
+    $("screenRow").classList.toggle("hidden", k !== "hdr" && k !== "brightness");
+    $("levelRow").classList.toggle("hidden", k !== "brightness");
     $("showName").checked = settings.showName !== false;
     $("nameLabel").textContent = labels[k] || labels.switch;
     $("note").textContent = notes[k] || "";
     $("mode").value = settings.mode || "toggle";
-    $("step").value = String(settings.step || 2);
+    $("step").value = String(settings.step || (k === "brightness" ? 5 : 2));
+    $("level").value = String(settings.level || 40);
     $("label").value = settings.label || "";
+    $("label").placeholder = k === "volume" ? "The device's name" : k === "mic" ? "The microphone's name" : "The screen's name";
 
     ws = new WebSocket("ws://127.0.0.1:" + port);
     ws.onopen = () => {
@@ -101,7 +135,7 @@
 
   function fill(d) {
     if (!d.running) {
-      for (const id of ["profile", "workspace", "device"]) { $(id).innerHTML = ""; $(id).add(new Option("Start the app first", "")); }
+      for (const id of ["profile", "workspace", "device", "mic", "screen"]) { $(id).innerHTML = ""; $(id).add(new Option("Start the app first", "")); }
       $("note").innerHTML = '<span class="warn">DisplayDeck isn\'t running, or the plugin was installed for another copy. Start the app, or reinstall the plugin from its Stream Deck page.</span>';
       return;
     }
@@ -137,7 +171,28 @@
     dev.value = settings.device || "default";
     dev._outputs = known;
 
+    const msel = $("mic");
+    msel.innerHTML = "";
+    msel.add(new Option("Default microphone (follows Windows)", "default"));
+    for (const m of d.mics || []) msel.add(new Option(m.name, m.key));
+    if (settings.device && settings.device !== "default" && !(d.mics || []).some(m => m.key === settings.device))
+      msel.add(new Option((settings.deviceName || "Saved microphone") + " (not connected)", settings.device));
+    msel.value = settings.device || "default";
+    msel._mics = d.mics || [];
+
+    // HDR keys list screens that support HDR; brightness lists every screen except virtual ones.
+    const ssel = $("screen");
+    const usable = (d.screens || []).filter(s => kind() === "hdr" ? s.hdrSupported : !s.isVirtual);
+    ssel.innerHTML = "";
+    ssel.add(new Option(kind() === "hdr" ? "All screens with HDR" : "All screens", "all"));
+    for (const s of usable) ssel.add(new Option(s.name + (kind() === "brightness" && s.brightness == null ? " (no DDC/CI)" : ""), s.key));
+    if (settings.screen && settings.screen !== "all" && !usable.some(s => s.key === settings.screen))
+      ssel.add(new Option((settings.screenName || "Saved screen") + " (off)", settings.screen));
+    ssel.value = settings.screen || "all";
+    ssel._screens = usable;
+
     if (kind() === "tv" && !d.tv) $("note").innerHTML = '<span class="warn">No TV is set up. Set it up in the app (Settings › TV).</span>';
+    if (kind() === "hdr" && !usable.length) $("note").innerHTML = '<span class="warn">None of the screens that are on supports HDR right now.</span>';
   }
 
   function save() { ws.send(JSON.stringify({ event: "setSettings", context: uuid, payload: settings })); }
@@ -153,6 +208,19 @@
     settings.deviceName = o ? o.name : undefined;
     save();
   });
+  $("mic").addEventListener("change", e => {
+    settings.device = e.target.value;
+    const m = (e.target._mics || []).find(m => m.key === e.target.value);
+    settings.deviceName = m ? m.name : undefined;
+    save();
+  });
+  $("screen").addEventListener("change", e => {
+    settings.screen = e.target.value;
+    const s = (e.target._screens || []).find(s => s.key === e.target.value);
+    settings.screenName = s ? s.name : undefined;
+    save();
+  });
+  $("level").addEventListener("change", e => { settings.level = Number(e.target.value); save(); });
   $("showName").addEventListener("change", e => { settings.showName = e.target.checked; save(); });
 </script>
 </body>

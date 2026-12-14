@@ -17,7 +17,7 @@ A portable Windows tray app that switches your whole setup with one press: which
 | 🔊 **Sound with the screens** | Each profile can set the sound output, its volume and the microphone. *Sound follows the window* sends a program's sound to the speakers of the screen it's on. |
 | 📺 **TV on and off** | Turns the TV on before switching to a profile that uses it (Wake-on-LAN) and off, or just its screen, when switching to one that doesn't, and picks its input (LG webOS). |
 | 🗂️ **Workspaces** | Named sets of programs, each started if needed and put on its screen: maximized, half, third or exactly where you saved it. Open one with a hotkey, a key, or with a profile. |
-| 🎛️ **Stream Deck plugin** | Keys that light up for the active profile, plus Rescue, Sound follows, Open workspace and TV power. **Stream Deck+ dials** control the volume of each sound output, or of a single app (as in the volume mixer), separately: turn for volume, push to mute. |
+| 🎛️ **Stream Deck plugin** | Keys that light up for the active profile, plus Rescue, Sound follows, Open workspace, TV power, Mic mute and HDR. **Stream Deck+ dials** control the volume of each sound output, or of a single app (as in the volume mixer), and the brightness of each monitor, separately. |
 | 🏠 **Home Assistant** | MQTT discovery: profile picker, buttons, the same controls as the Stream Deck (TV switch, workspace buttons, a volume slider and mute per output), sensors and switch events for automations. |
 | ⌨️ **Hotkeys and automation** | A global hotkey per profile and workspace, switching when a game or streaming app starts or when Steam Remote Play streams, a fallback when no screen is on, and a command line for scripts. |
 | 🛟 **Hard to get stuck** | "Keep this layout?" countdown that reverts automatically, and a rescue shortcut that always brings your screens back. |
@@ -199,6 +199,11 @@ MQTT topics (node ID defaults to the lowercase computer name):
 - **Open workspace**: opens a workspace's programs on their screens.
 - **TV power**: turns the TV on, off, or the other way round; lit while the TV is on.
 - **Volume**, for **Stream Deck+** dials (also works on keys): pick a sound output, or an app from the volume mixer, for each dial. Turn to change its volume; push the dial or tap the touch strip to mute. Each dial controls its own target, so speakers, headset, TV and, say, a game or Discord can sit side by side. Apps appear in the list while they're playing sound. On a key, pressing mutes.
+- **Mic mute**: mutes or unmutes the default microphone, or one you pick; shows a struck-out mic while it is muted, however it was muted.
+- **HDR**: turns HDR on or off for one screen, or every screen that is on and supports it; lit while HDR is on.
+- **Brightness**, for **Stream Deck+** dials (also works on keys): one monitor, or all of them, over DDC/CI like the monitor's own buttons. Turn to change it; push to switch between full brightness and a level you choose. DDC/CI must be on in the monitor's menu; TVs and virtual screens usually don't support it.
+
+After updating DisplayDeck, click **Reinstall plugin** on the Stream Deck page to get new keys.
 
 The plugin talks to the app over `127.0.0.1` only, with a secret key that is written into the plugin when you install it. After moving `config.json` to another PC, click **Reinstall plugin**. If port `47821` is taken by another program, change `streamDeckPort` in `config.json`, restart the app and reinstall the plugin.
 
@@ -215,6 +220,7 @@ DisplayDeck.exe --tv on|off|toggle   turn the TV on or off (needs the app runnin
 DisplayDeck.exe --list        list profiles, * marks the active one
 DisplayDeck.exe --audio       list sound output devices and microphones
 DisplayDeck.exe --status      list monitors and their current state
+DisplayDeck.exe --diagnostics print the diagnostics report (same as Settings › About › Copy diagnostics)
 ```
 
 ## Files
@@ -226,6 +232,8 @@ DisplayDeck.exe --status      list monitors and their current state
 | `config.last-good.json` | The last settings that loaded fine. If `config.json` can't be read (say, after a hand edit), the app says what's wrong, keeps the broken file as `config.broken-<time>.json` and goes back to these. |
 
 If the exe's folder isn't writable (e.g. Program Files), these go to `%APPDATA%\DisplayDeck` instead.
+
+**Reporting a problem:** Settings › About › **Copy diagnostics** copies a report of your screens, graphics drivers, profiles, settings and the end of the log, ready to paste into a [GitHub issue](https://github.com/FantomByte/DisplayDeck/issues/new). Your user and PC name, local network addresses, the TV's address, passwords and keys are left out.
 
 ## Building
 

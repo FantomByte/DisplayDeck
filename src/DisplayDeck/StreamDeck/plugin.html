@@ -11,6 +11,7 @@
   const ID = "com.fantombyte.displayprofiles.";
   const SWITCH = ID + "switch", RESCUE = ID + "rescue", SOUND = ID + "soundfollow";
   const WORKSPACE = ID + "workspace", TV = ID + "tv", VOLUME = ID + "volume";
+  const MIC = ID + "mic", HDR = ID + "hdr", BRIGHT = ID + "brightness";
   let ws = null;
   let state = null;          // the app's state (see LocalApi.cs), or null if the app isn't running
   const keys = {};           // context -> { action, settings, controller }
@@ -61,15 +62,16 @@
         press(ctx, m.action, p.settings || {});
         break;
       case "dialRotate":
-        rotate(ctx, p.settings || {}, p.ticks || 0);
+        if (m.action === BRIGHT) rotateBrightness(ctx, p.settings || {}, p.ticks || 0);
+        else rotate(ctx, p.settings || {}, p.ticks || 0);
         break;
       case "dialDown":
       case "dialPress":   // older Stream Deck versions
         if (m.event === "dialPress" && !p.pressed) break;
-        mute(ctx, p.settings || {});
+        if (m.action === BRIGHT) toggleBrightness(ctx, p.settings || {}); else mute(ctx, p.settings || {});
         break;
       case "touchTap":
-        mute(ctx, p.settings || {});
+        if (m.action === BRIGHT) toggleBrightness(ctx, p.settings || {}); else mute(ctx, p.settings || {});
         break;
       case "propertyInspectorDidAppear":
       case "sendToPlugin":
@@ -80,6 +82,8 @@
           outputs: state ? state.outputs || [] : null,
           apps: state ? state.apps || [] : null,
           tv: state ? state.tv : null,
+          mics: state ? state.mics || [] : null,
+          screens: state ? state.screens || [] : null,
         } });
         break;
     }
@@ -123,6 +127,22 @@
       }
       case VOLUME:
         refreshVolume(ctx, k);
+        return;
+      case MIC: {
+        const o = mic(s);
+        setState(ctx, !!(o && o.muted));
+        if (show) setTitle(ctx, !state ? "App not\nrunning" : !o ? "No mic" : wrap(shorten(s.label || shortMicName(o), 18)) + "\n" + (o.muted ? "Muted" : "Live"));
+        return;
+      }
+      case HDR: {
+        const list = screens(s).filter(x => x.hdrSupported);
+        const on = list.length > 0 && list.every(x => x.hdr);
+        setState(ctx, on);
+        if (show) setTitle(ctx, !state ? "App not\nrunning" : !list.length ? "No HDR\nscreen" : wrap(screenLabel(s, list, "HDR")) + "\n" + (on ? "On" : "Off"));
+        return;
+      }
+      case BRIGHT:
+        refreshBrightness(ctx, k);
         return;
     }
     // Switch profile
@@ -176,6 +196,82 @@
     post("/mute?device=" + encodeURIComponent(o.id) + "&on=toggle", ctx);
   }
 
+  // ---------- microphone, HDR, brightness ----------
+
+  function mic(s) {
+    if (!state || !state.mics) return null;
+    const key = s.device || "default";
+    if (key === "default") return state.mics.find(m => m.isDefault) || null;
+    return state.mics.find(m => m.key === key) || null;
+  }
+
+  // "Microphone (Yeti Stereo Microphone)" → "Yeti Stereo Microphone"; Windows names most mics "Microphone (…)".
+  function shortMicName(o) {
+    const m = o.name.match(/^(?:Microphone|Mic|Headset Microphone)\s*\((?:\d+-\s*)?(.+)\)\s*$/i);
+    return (m ? m[1] : o.name.split(" (")[0]).replace(/\s+(?:Stereo\s+)?Microphone$/i, "") || o.name;
+  }
+
+  // The screens a key acts on: one screen, or every screen that is on.
+  function screens(s) {
+    if (!state || !state.screens) return [];
+    const key = s.screen || "all";
+    return key === "all" ? state.screens : state.screens.filter(x => x.key === key);
+  }
+
+  function screenLabel(s, list, all) {
+    if (s.label) return s.label;
+    return (s.screen || "all") === "all" ? all : list.length ? list[0].name : s.screenName || "Screen";
+  }
+
+  function brightnessOf(ctx, s) {
+    const pend = pending[ctx];
+    if (pend && pend.shown != null) return pend.shown;
+    const vals = screens(s).filter(x => !x.isVirtual && x.brightness != null).map(x => x.brightness);
+    return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+  }
+
+  function refreshBrightness(ctx, k) {
+    const s = k.settings;
+    const list = screens(s).filter(x => !x.isVirtual);
+    const name = screenLabel(s, list, "All screens");
+    const value = brightnessOf(ctx, s);
+    const status = !state ? "App not running" : !list.length ? "Not on" : value == null ? "No DDC/CI" : value + "%";
+    if (k.controller === "Encoder") {
+      send({ event: "setFeedback", context: ctx, payload: {
+        title: shorten(name, 18), value: status,
+        indicator: { value: value == null ? 0 : value, opacity: value == null ? 0.4 : 1 },
+      } });
+    } else if (s.showName !== false) {
+      setTitle(ctx, wrap(shorten(name, 18)) + "\n" + status.replace(" running", "\nrunning"));
+    }
+  }
+
+  // Monitors take ~50 ms per change over DDC/CI: add up turns and send one change every 150 ms.
+  function rotateBrightness(ctx, s, ticks) {
+    const cur = brightnessOf(ctx, s);
+    if (cur == null) { send({ event: "showAlert", context: ctx }); return; }
+    const step = Number(s.step) || 5;
+    const pend = pending[ctx] || (pending[ctx] = { ticks: 0, timer: null, shown: null });
+    pend.ticks += ticks;
+    pend.shown = Math.max(0, Math.min(100, cur + ticks * step));
+    if (keys[ctx]) refreshBrightness(ctx, keys[ctx]);
+    if (pend.timer) return;
+    pend.timer = setTimeout(() => {
+      const delta = pend.ticks * step;
+      pend.ticks = 0; pend.timer = null;
+      post("/brightness?screen=" + encodeURIComponent(s.screen || "all") + "&delta=" + delta, ctx)
+        .then(() => setTimeout(() => { if (!pending[ctx] || pending[ctx].ticks === 0) { delete pending[ctx]; if (keys[ctx]) refreshBrightness(ctx, keys[ctx]); } }, 1500));
+    }, 150);
+  }
+
+  // Push or press: full brightness, or back to the chosen level when already at full.
+  function toggleBrightness(ctx, s) {
+    const cur = brightnessOf(ctx, s);
+    if (cur == null) { send({ event: "showAlert", context: ctx }); return; }
+    const level = Number(s.level) || 40;
+    post("/brightness?screen=" + encodeURIComponent(s.screen || "all") + "&set=" + (cur >= 100 ? level : 100), ctx);
+  }
+
   // "LG TV SSCR2 (NVIDIA High Definition Audio)" → "LG TV SSCR2". When several start the same way
   // ("Speakers (3- Klipsch R-40PM)", "Speakers (Steam …)"), use what's in brackets: "Klipsch R-40PM".
   function shortName(o) {
@@ -214,6 +310,15 @@
         post("/tv?on=" + (s.mode || "toggle"), ctx);
         return;
       case VOLUME: mute(ctx, s); return;
+      case MIC:
+        if (state && !mic(s)) { send({ event: "showAlert", context: ctx }); return; }
+        post("/mic-mute?device=" + encodeURIComponent(mic(s) ? mic(s).id : "default") + "&on=" + (s.mode || "toggle"), ctx);
+        return;
+      case HDR:
+        if (state && !screens(s).some(x => x.hdrSupported)) { send({ event: "showAlert", context: ctx }); return; }
+        post("/hdr?screen=" + encodeURIComponent(s.screen || "all") + "&on=" + (s.mode || "toggle"), ctx);
+        return;
+      case BRIGHT: toggleBrightness(ctx, s); return;
     }
     if (!s.profileId) { send({ event: "showAlert", context: ctx }); return; }
     post("/switch?id=" + encodeURIComponent(s.profileId), ctx);

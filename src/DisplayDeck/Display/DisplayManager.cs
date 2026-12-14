@@ -212,6 +212,24 @@ public static class DisplayManager
         Check(SetDisplayConfig((uint)paths.Length, paths, (uint)modes.Length, modes, SDC_APPLY | SDC_USE_SUPPLIED | SDC_ALLOW_CHANGES | SDC_SAVE), "SetDisplayConfig (layout)");
     }
 
+    /// <summary>Turns HDR on or off for screens that are on, by device path. Returns how many changed.</summary>
+    public static int SetHdrFor(IReadOnlyDictionary<string, bool> want)
+    {
+        int changed = 0;
+        var (paths, _) = Query(QDC_ONLY_ACTIVE_PATHS);
+        foreach (var p in paths)
+        {
+            var tn = TargetName(p.targetInfo.adapterId, p.targetInfo.id);
+            if (tn is null || !want.TryGetValue(tn.Value.devicePath, out var on)) continue;
+            var (supported, enabled) = GetHdr(p.targetInfo.adapterId, p.targetInfo.id);
+            if (!supported || enabled == on) continue;
+            bool ok = SetHdr(p.targetInfo.adapterId, p.targetInfo.id, on);
+            Log.Info($"HDR {HardwareIdFromPath(tn.Value.devicePath)}: {(on ? "on" : "off")}{(ok ? "" : " (failed)")}");
+            if (ok) changed++;
+        }
+        return changed;
+    }
+
     static void ApplyHdr(List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> layout)
     {
         if (!layout.Any(l => l.entry.Hdr.HasValue)) return;

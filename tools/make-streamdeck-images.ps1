@@ -81,6 +81,49 @@ function Draw-Tiles($g, [int]$size, [System.Drawing.Color]$color, [float]$top, [
     $g.DrawPath($pen, (New-RoundRect ($x + $w + $gap) ($y + $h + $gap) $w $h ($s * 0.05)))
 }
 
+# A microphone on a stand, struck out when $Muted.
+function Draw-Mic($g, [int]$size, [System.Drawing.Color]$color, [float]$top, [float]$scale, [switch]$Muted, [System.Drawing.Color]$strike) {
+    $s = $size * $scale
+    $cx = $size / 2; $y = $size * $top
+    $pen = New-Object System.Drawing.Pen($color, [Math]::Max(1.5, $size * 0.045)); $pen.LineJoin = 'Round'; $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+    $w = $s * 0.34; $h = $s * 0.56
+    $g.DrawPath($pen, (New-RoundRect ($cx - $w / 2) $y $w $h ($w / 2 - 0.01)))
+    $r = $s * 0.3
+    $g.DrawArc($pen, $cx - $r, $y + $h * 0.62 - $r, $r * 2, $r * 2, 0, 180)
+    $g.DrawLine($pen, $cx, $y + $h * 0.62 + $r, $cx, $y + $s * 0.98)
+    $g.DrawLine($pen, $cx - $s * 0.16, $y + $s * 0.98, $cx + $s * 0.16, $y + $s * 0.98)
+    if ($Muted) {
+        $p = New-Object System.Drawing.Pen($strike, [Math]::Max(1.5, $size * 0.055)); $p.StartCap = 'Round'; $p.EndCap = 'Round'
+        $g.DrawLine($p, $cx - $s * 0.42, $y + $s * 0.02, $cx + $s * 0.42, $y + $s * 0.94)
+    }
+}
+
+# A sun: brightness.
+function Draw-Sun($g, [int]$size, [System.Drawing.Color]$color, [float]$top, [float]$scale) {
+    $s = $size * $scale
+    $cx = $size / 2; $cy = $size * $top + $s / 2
+    $pen = New-Object System.Drawing.Pen($color, [Math]::Max(1.5, $size * 0.045)); $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+    $r = $s * 0.2
+    $g.DrawEllipse($pen, $cx - $r, $cy - $r, $r * 2, $r * 2)
+    for ($i = 0; $i -lt 8; $i++) {
+        $a = $i * [Math]::PI / 4
+        $g.DrawLine($pen, $cx + [Math]::Cos($a) * $s * 0.32, $cy + [Math]::Sin($a) * $s * 0.32, $cx + [Math]::Cos($a) * $s * 0.46, $cy + [Math]::Sin($a) * $s * 0.46)
+    }
+}
+
+# "HDR" in a rounded box.
+function Draw-Hdr($g, [int]$size, [System.Drawing.Color]$color, [float]$top, [float]$scale) {
+    $s = $size * $scale
+    $x = ($size - $s) / 2; $y = $size * $top
+    $pen = New-Object System.Drawing.Pen($color, [Math]::Max(1.5, $size * 0.045)); $pen.LineJoin = 'Round'
+    $h = $s * 0.62
+    $g.DrawPath($pen, (New-RoundRect $x $y $s $h ($s * 0.1)))
+    $font = New-Object System.Drawing.Font('Segoe UI', [float]($s * 0.27), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+    $fmt = New-Object System.Drawing.StringFormat; $fmt.Alignment = 'Center'; $fmt.LineAlignment = 'Center'
+    $g.TextRenderingHint = 'AntiAliasGridFit'
+    $g.DrawString('HDR', $font, (New-Object System.Drawing.SolidBrush($color)), (New-Object System.Drawing.RectangleF($x, ($y + $h * 0.04), $s, $h)), $fmt)
+}
+
 function Save-Image([string]$name, [int]$size, [scriptblock]$draw) {
     $bmp = New-Object System.Drawing.Bitmap($size, $size)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -130,10 +173,19 @@ foreach ($pair in @(@('', 72), @('@2x', 144))) {
         $p = New-Object System.Drawing.Pen($amber, [Math]::Max(1.5, $n * 0.05)); $p.StartCap = 'Round'; $p.EndCap = 'Round'
         $g.DrawLine($p, $n * 0.56, $n * 0.28, $n * 0.74, $n * 0.46); $g.DrawLine($p, $n * 0.74, $n * 0.28, $n * 0.56, $n * 0.46)
     }
+    # HDR: grey when off, white on blue when on
+    Save-Image "key-hdr-off$sfx.png" $n { param($g, $n) $g.Clear($dark); Draw-Hdr $g $n $grey 0.2 0.56 }
+    Save-Image "key-hdr-on$sfx.png" $n { param($g, $n) $g.Clear($blue); Draw-Hdr $g $n $white 0.2 0.56 }
+    # Microphone: white when live, grey and struck out in amber when muted
+    Save-Image "key-mic$sfx.png" $n { param($g, $n) $g.Clear($dark); Draw-Mic $g $n $white 0.12 0.48 }
+    Save-Image "key-mic-muted$sfx.png" $n { param($g, $n) $g.Clear($dark); Draw-Mic $g $n $grey 0.12 0.48 -Muted -strike $amber }
+    # Brightness
+    Save-Image "key-brightness$sfx.png" $n { param($g, $n) $g.Clear($dark); Draw-Sun $g $n $white 0.1 0.52 }
 }
-# Icon on the Stream Deck+ dial's screen
+# Icons on the Stream Deck+ dial's screen
 foreach ($pair in @(@('', 72), @('@2x', 144))) {
     Save-Image "volume-dial$($pair[0]).png" $pair[1] { param($g, $n) Draw-Speaker $g $n $white 0.24 0.52 3 }
+    Save-Image "brightness-dial$($pair[0]).png" $pair[1] { param($g, $n) Draw-Sun $g $n $white 0.2 0.6 }
 }
 foreach ($pair in @(@('', 20), @('@2x', 40))) {
     Save-Image "action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Monitor $g $n $white 0.12 0.9 -Check -checkColor $white }
@@ -142,6 +194,9 @@ foreach ($pair in @(@('', 20), @('@2x', 40))) {
     Save-Image "tv-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Tv $g $n $white 0.14 0.9 -Power }
     Save-Image "workspace-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Tiles $g $n $white 0.1 0.84 }
     Save-Image "volume-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Speaker $g $n $white 0.08 0.84 3 }
+    Save-Image "hdr-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Hdr $g $n $white 0.18 1.0 }
+    Save-Image "mic-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Mic $g $n $white 0.04 0.9 }
+    Save-Image "brightness-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Sun $g $n $white 0.02 0.96 }
 }
 foreach ($pair in @(@('', 28), @('@2x', 56))) {
     Save-Image "plugin$($pair[0]).png" $pair[1] { param($g, $n) Draw-Monitor $g $n $white 0.12 0.9 -Check -checkColor $white }

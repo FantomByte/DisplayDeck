@@ -45,6 +45,22 @@ public partial class AboutPage : Page
     void AutoCheck_Click(object sender, RoutedEventArgs e) => App.Update(c => c.CheckForUpdates = AutoCheckSwitch.IsChecked == true);
 
     void Repo_Click(object sender, RoutedEventArgs e) => Open("https://github.com/FantomByte/DisplayDeck");
+    void Issue_Click(object sender, RoutedEventArgs e) => Open("https://github.com/FantomByte/DisplayDeck/issues/new");
+
+    async void Diagnostics_Click(object sender, RoutedEventArgs e)
+    {
+        DiagButton.IsEnabled = false;
+        try
+        {
+            // Reading brightness over DDC/CI takes a moment per screen; keep the window responsive.
+            var report = await Task.Run(() => Diagnostics.Build(App.Config));
+            Clipboard.SetText(report);
+            DiagButton.Content = "Copied";
+            await Task.Delay(2500);
+        }
+        catch (Exception ex) { DiagButton.Content = "Failed"; Log.Warn("Copy diagnostics: " + ex.Message); await Task.Delay(2500); }
+        finally { DiagButton.Content = "Copy"; DiagButton.IsEnabled = true; }
+    }
 
     static void Open(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 }

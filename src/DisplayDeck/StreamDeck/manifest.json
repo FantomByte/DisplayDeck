@@ -1,6 +1,6 @@
 {
   "Name": "DisplayDeck",
-  "Description": "Switch display profiles, open workspaces, turn the TV on and off and control each sound output (Stream Deck+ dials) from DisplayDeck.",
+  "Description": "Switch display profiles, open workspaces, turn the TV on and off, control each sound output and monitor brightness (Stream Deck+ dials), mute the mic and turn HDR on and off from DisplayDeck.",
   "Author": "FantomByte",
   "URL": "https://github.com/FantomByte/DisplayDeck",
   "Version": "__VERSION__",
@@ -96,6 +96,52 @@
       "States": [
         { "Image": "images/key-volume", "TitleAlignment": "bottom", "FontSize": 10, "Name": "Sound on" },
         { "Image": "images/key-volume-muted", "TitleAlignment": "bottom", "FontSize": 10, "Name": "Muted" }
+      ]
+    },
+    {
+      "UUID": "com.fantombyte.displayprofiles.mic",
+      "Name": "Mic mute",
+      "Tooltip": "Mute or unmute a microphone. Shows a struck-out mic while it is muted.",
+      "Icon": "images/mic-action",
+      "PropertyInspectorPath": "pi.html",
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "Controllers": ["Keypad"],
+      "States": [
+        { "Image": "images/key-mic", "TitleAlignment": "bottom", "FontSize": 10, "Name": "Live" },
+        { "Image": "images/key-mic-muted", "TitleAlignment": "bottom", "FontSize": 10, "Name": "Muted" }
+      ]
+    },
+    {
+      "UUID": "com.fantombyte.displayprofiles.hdr",
+      "Name": "HDR",
+      "Tooltip": "Turn HDR on or off for one screen or all screens that are on. Lit while HDR is on.",
+      "Icon": "images/hdr-action",
+      "PropertyInspectorPath": "pi.html",
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "Controllers": ["Keypad"],
+      "States": [
+        { "Image": "images/key-hdr-off", "TitleAlignment": "bottom", "FontSize": 10, "Name": "Off" },
+        { "Image": "images/key-hdr-on", "TitleAlignment": "bottom", "FontSize": 10, "Name": "On" }
+      ]
+    },
+    {
+      "UUID": "com.fantombyte.displayprofiles.brightness",
+      "Name": "Brightness",
+      "Tooltip": "Monitor brightness over DDC/CI. On a Stream Deck+ dial: turn to change it, push to switch between full and your chosen level. On a key: press for the same.",
+      "Icon": "images/brightness-action",
+      "PropertyInspectorPath": "pi.html",
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "Controllers": ["Encoder", "Keypad"],
+      "Encoder": {
+        "layout": "$B1",
+        "Icon": "images/brightness-dial",
+        "TriggerDescription": { "Rotate": "Brightness", "Push": "Full / your level", "Touch": "Full / your level" }
+      },
+      "States": [
+        { "Image": "images/key-brightness", "TitleAlignment": "bottom", "FontSize": 10 }
       ]
     }
   ]

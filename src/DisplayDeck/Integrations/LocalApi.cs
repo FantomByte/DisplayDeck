@@ -17,6 +17,9 @@ namespace DisplayDeck.Integrations;
 ///   POST /tv?on=true|false|toggle   turn the TV on or off
 ///   POST /volume?device=&lt;id|key|default|app:name&gt;&amp;set=50 or &amp;delta=-2   change a sound output's or app's volume
 ///   POST /mute?device=&lt;id|key|default|app:name&gt;&amp;on=true|false|toggle   mute a sound output or app
+///   POST /mic-mute?device=&lt;id|key|default&gt;&amp;on=true|false|toggle   mute a microphone
+///   POST /hdr?screen=&lt;hardware id|all&gt;&amp;on=true|false|toggle   HDR on or off
+///   POST /brightness?screen=&lt;hardware id|all&gt;&amp;set=50 or &amp;delta=-5   brightness over DDC/CI
 /// </summary>
 public sealed class LocalApi : IDisposable
 {

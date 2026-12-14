@@ -152,6 +152,12 @@ public sealed class AppController
             tv = TvConfigured ? new { name = _config.Tv!.Name, on = TvIsOn } : null,
             outputs = Outputs.Select(o => new { key = o.Key, id = o.Id, name = o.Name, volume = o.Volume, muted = o.Muted, isDefault = o.IsDefault }),
             apps = Apps.Select(a => new { key = a.Key, id = a.Key, name = a.Name, volume = a.Volume, muted = a.Muted }),
+            mics = Mics.Select(m => new { key = m.Key, id = m.Id, name = m.Name, muted = m.Muted, isDefault = m.IsDefault }),
+            screens = _screens.Select(s => new
+            {
+                key = s.Key, name = s.Name, hdrSupported = s.HdrSupported, hdr = s.Hdr, isVirtual = s.Virtual,
+                brightness = _brightness.GetValueOrDefault(s.DevicePath),
+            }),
         });
         _api.Publish(json);
     }
@@ -177,6 +183,9 @@ public sealed class AppController
             case "tv": await SetTvAsync(OnOff(arg("on")), source); return true;
             case "volume": ChangeVolume(arg("device"), arg("set"), arg("delta")); return true;
             case "mute": SetMute(arg("device"), OnOff(arg("on"))); return true;
+            case "mic-mute": SetMicMute(arg("device"), OnOff(arg("on"))); return true;
+            case "hdr": SetHdr(arg("screen"), OnOff(arg("on"))); return true;
+            case "brightness": await ChangeBrightnessAsync(arg("screen"), arg("set"), arg("delta")); return true;
             default: return false;
         }
     }
@@ -202,7 +211,15 @@ public sealed class AppController
         List<AppAudioState> apps;
         try { apps = AppAudioSessions.GetApps(); } catch (Exception ex) { Log.Warn("Per-app volume: " + ex.Message); apps = _apps.ToList(); }
         var appsKey = string.Join("|", apps.Select(a => $"{a.Key}:{a.Name}:{a.Volume}:{a.Muted}"));
-        if (key == _outputsKey && appsKey == _appsKey) return;
+        List<OutputState> mics;
+        try { mics = AudioDevices.GetMics(); } catch (Exception ex) { Log.Warn("Microphones: " + ex.Message); mics = _mics; }
+        bool micsChanged = string.Join("|", mics) != string.Join("|", _mics);
+        _mics = mics;
+        if (key == _outputsKey && appsKey == _appsKey)
+        {
+            if (micsChanged) PublishApiState();   // only the Stream Deck shows microphones
+            return;
+        }
         bool listChanged = string.Join("|", now.Select(o => o.Id + o.Name)) != string.Join("|", _outputs.Select(o => o.Id + o.Name));
         _outputs = now; _outputsKey = key;
         _apps = apps; _appsKey = appsKey;
@@ -239,6 +256,116 @@ public sealed class AppController
         if (id is null) { Log.Warn($"Mute: no sound output '{device}'."); return; }
         AudioDevices.SetMute(id, mute);
         RefreshOutputs();
+    }
+
+    // ---------- microphones ----------
+
+    List<OutputState> _mics = [];
+    public IReadOnlyList<OutputState> Mics => _mics;
+
+    public void SetMicMute(string? device, bool? mute)
+    {
+        var id = AudioDevices.ResolveMic(device);
+        if (id is null) { Log.Warn($"Mic mute: no microphone '{device}'."); return; }
+        var now = AudioDevices.SetMute(id, mute);
+        Log.Info($"Microphone {(now == true ? "muted" : now == false ? "on" : "couldn't be changed")}.");
+        RefreshOutputs();
+    }
+
+    // ---------- screens: HDR and brightness ----------
+
+    /// <summary>A screen that is on, for Stream Deck HDR keys and brightness dials. Key is the hardware ID.</summary>
+    public sealed record ScreenState(string Key, string DevicePath, string Name, string? GdiName, bool HdrSupported, bool Hdr, bool Virtual);
+
+    List<ScreenState> _screens = [];
+    string _screensKey = "";
+    /// <summary>Brightness by device path, read over DDC/CI in the background (it takes ~50 ms a screen); null: the screen doesn't answer.</summary>
+    readonly Dictionary<string, int?> _brightness = new(StringComparer.OrdinalIgnoreCase);
+    readonly SemaphoreSlim _ddc = new(1, 1);
+    DateTime _brightnessReadAt;
+
+    void RefreshScreens()
+    {
+        List<MonitorInfo> mons;
+        try { mons = DisplayManager.GetMonitors(); } catch { return; }
+        var names = ScreenNames(mons);
+        var now = mons.Where(m => m.Active).OrderBy(m => m.X)
+            .Select(m => new ScreenState(m.HardwareId, m.DevicePath, names[m.DevicePath], m.GdiName, m.HdrSupported, m.HdrEnabled, VirtualDisplay.IsVirtual(m.HardwareId))).ToList();
+        var key = string.Join("|", now);
+        bool newScreen = now.Any(s => !s.Virtual && !_brightness.ContainsKey(s.DevicePath));
+        if (key != _screensKey) { _screens = now; _screensKey = key; PublishApiState(); }
+        // Monitors can change brightness from their own buttons; look again now and then.
+        if (newScreen || DateTime.UtcNow - _brightnessReadAt > TimeSpan.FromMinutes(1)) _ = ReadBrightnessAsync();
+    }
+
+    /// <summary>Names as in your profiles where you renamed a screen, otherwise the monitor's own name.</summary>
+    Dictionary<string, string> ScreenNames(List<MonitorInfo> mons)
+    {
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in _config.Profiles.SelectMany(p => p.Layout))
+            if (DisplayManager.Resolve(e, mons) is { } m && !string.IsNullOrWhiteSpace(e.Name) && e.Name != m.FriendlyName) names.TryAdd(m.DevicePath, e.Name);
+        foreach (var m in mons) names.TryAdd(m.DevicePath, string.IsNullOrWhiteSpace(m.FriendlyName) ? m.HardwareId : m.FriendlyName);
+        return names;
+    }
+
+    async Task ReadBrightnessAsync()
+    {
+        if (!await _ddc.WaitAsync(0)) return;
+        _brightnessReadAt = DateTime.UtcNow;
+        try
+        {
+            var todo = _screens.Where(s => !s.Virtual && s.GdiName is not null).ToList();
+            var read = await Task.Run(() => todo.Select(s => (s.DevicePath, Ddc.GetBrightnessPercent(s.GdiName!))).ToList());
+            bool changed = false;
+            foreach (var (path, b) in read)
+                if (!_brightness.TryGetValue(path, out var old) || old != b) { _brightness[path] = b; changed = true; }
+            if (changed) PublishApiState();
+        }
+        catch (Exception ex) { Log.Warn("Brightness: " + ex.Message); }
+        finally { _ddc.Release(); }
+    }
+
+    IEnumerable<ScreenState> PickScreens(string? screen, Func<ScreenState, bool> usable) =>
+        string.IsNullOrEmpty(screen) || screen == "all"
+            ? _screens.Where(usable)
+            : _screens.Where(s => usable(s) && (string.Equals(s.Key, screen, StringComparison.OrdinalIgnoreCase) || string.Equals(s.DevicePath, screen, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>HDR on or off for one screen or "all" that support it; null toggles (all: on unless every one is already on).</summary>
+    public void SetHdr(string? screen, bool? on)
+    {
+        RefreshScreens();
+        var pick = PickScreens(screen, s => s.HdrSupported).ToList();
+        if (pick.Count == 0) { Log.Warn($"HDR: no screen that is on and supports HDR matches '{screen ?? "all"}'."); return; }
+        bool want = on ?? !pick.All(s => s.Hdr);
+        try { DisplayManager.SetHdrFor(pick.ToDictionary(s => s.DevicePath, _ => want, StringComparer.OrdinalIgnoreCase)); }
+        catch (Exception ex) { Log.Warn("HDR: " + ex.Message); }
+        RefreshScreens();
+    }
+
+    /// <summary>Brightness of one screen or "all", over DDC/CI: set to a percentage or change by a number of percent.</summary>
+    public async Task ChangeBrightnessAsync(string? screen, string? set, string? delta)
+    {
+        var pick = PickScreens(screen, s => !s.Virtual && s.GdiName is not null).ToList();
+        if (pick.Count == 0) { Log.Warn($"Brightness: no screen that is on matches '{screen ?? "all"}'."); return; }
+        int? to = int.TryParse(set, out var sv) ? sv : null;
+        int by = int.TryParse(delta, out var dv) ? dv : 0;
+        if (to is null && by == 0) return;
+        await _ddc.WaitAsync();
+        try
+        {
+            var known = pick.ToDictionary(s => s.DevicePath, s => _brightness.GetValueOrDefault(s.DevicePath));
+            var results = await Task.Run(() => pick.Select(s =>
+            {
+                int? cur = known[s.DevicePath] ?? Ddc.GetBrightnessPercent(s.GdiName!);
+                if (cur is null) return (s.DevicePath, (int?)null);
+                int target = Math.Clamp(to ?? cur.Value + by, 0, 100);
+                return (s.DevicePath, Ddc.SetBrightnessPercent(s.GdiName!, target) ? target : cur);
+            }).ToList());
+            foreach (var (path, b) in results) _brightness[path] = b;
+            if (results.All(r => r.Item2 is null)) Log.Warn("Brightness: the screen didn't answer. DDC/CI must be on in the monitor's menu.");
+            PublishApiState();
+        }
+        finally { _ddc.Release(); }
     }
 
     // ---------- TV ----------
@@ -755,7 +882,7 @@ public sealed class AppController
     {
         CheckSteamStream();
         try { _sound.Tick(); } catch (Exception ex) { Log.Warn("Sound follows the window: " + ex.Message); }
-        if (!_switching) RefreshOutputs();
+        if (!_switching) { RefreshOutputs(); RefreshScreens(); }
         if (TvConfigured && ++_tvTick % 2 == 0) _ = CheckTvAsync();   // every ~6 s
         if (_config.FallbackProfileId is not null)
         {
