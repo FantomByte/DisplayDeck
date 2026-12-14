@@ -435,13 +435,31 @@ public sealed class AppController
     public IReadOnlyList<Integrations.TvPower.TvInput> TvInputs { get; private set; } = [];
 
     /// <summary>Asks the TV for its inputs and keeps them; returns what's known if the TV is off.</summary>
-    public async Task<IReadOnlyList<Integrations.TvPower.TvInput>> RefreshTvInputsAsync()
+    public Task<IReadOnlyList<Integrations.TvPower.TvInput>> RefreshTvInputsAsync()
     {
-        if (_config.Tv is not { } tv || string.IsNullOrEmpty(tv.ClientKey)) return TvInputs;
-        var list = await Integrations.TvPower.GetLgInputsAsync(tv);
-        if (list.Count > 0) TvInputs = list;
-        return TvInputs;
+        // Every profile on the Profiles page asks at once: they share one request to the TV.
+        if (_config.Tv is not { } tv0 || string.IsNullOrEmpty(tv0.ClientKey)) return Task.FromResult(TvInputs);
+        lock (_tvInputsLock)
+        {
+            var t = _tvInputsTask ??= Fetch();
+            if (t.IsCompleted) _tvInputsTask = null;   // finished at once: don't keep it for later calls
+            return t;
+        }
+
+        async Task<IReadOnlyList<Integrations.TvPower.TvInput>> Fetch()
+        {
+            try
+            {
+                if (_config.Tv is not { } tv || string.IsNullOrEmpty(tv.ClientKey)) return TvInputs;
+                var list = await Integrations.TvPower.GetLgInputsAsync(tv);
+                if (list.Count > 0) TvInputs = list;
+                return TvInputs;
+            }
+            finally { lock (_tvInputsLock) _tvInputsTask = null; }
+        }
     }
+    readonly object _tvInputsLock = new();
+    Task<IReadOnlyList<Integrations.TvPower.TvInput>>? _tvInputsTask;
     /// <summary>Whether the TV answered on the network at the last look; null if unknown.</summary>
     public bool? TvIsOn { get; private set; }
     bool _tvChecking;
@@ -1020,8 +1038,9 @@ public sealed class AppController
             var screens = mons.Where(m => m.Active).OrderBy(m => m.X)
                 .Select(m => names.TryGetValue(m.DevicePath, out var n) ? n : string.IsNullOrWhiteSpace(m.FriendlyName) ? m.HardwareId : m.FriendlyName).ToList();
             _ = _bridge?.PublishStatusAsync(screens, AudioDevices.GetDefault()?.Name);
+            Log.Recovered("Status for Home Assistant");
         }
-        catch (Exception ex) { Log.Warn("Status for Home Assistant: " + ex.Message); }
+        catch (Exception ex) { Log.WarnRepeating("Status for Home Assistant", ex.Message); }
     }
 
     void CheckFallback(List<MonitorInfo> monitors)
@@ -1040,7 +1059,8 @@ public sealed class AppController
         if (_switching && !force) return;
         string? id;
         try { id = DisplayManager.MatchCurrent(_config.Profiles.OrderBy(x => x.Id == _lastSwitchedId ? 0 : 1))?.Id; }
-        catch (Exception ex) { Log.Warn("Poll: " + ex.Message); return; }
+        catch (Exception ex) { Log.WarnRepeating("Poll", ex.Message); return; }
+        Log.Recovered("Poll");
         if (!force && id == CurrentProfileId) return;
         CurrentProfileId = id;
         var p = _config.Profiles.FirstOrDefault(x => x.Id == id);
