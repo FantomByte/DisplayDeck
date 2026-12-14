@@ -62,37 +62,88 @@ public partial class GeneralPage : Page
 
     // ---------- Steam streaming ----------
 
+    static readonly (string Mode, string Label)[] SteamModes =
+        [("off", "Do nothing"), ("virtual", "Use only the virtual screen"), ("screen", "Use only one screen"), ("profile", "Switch to a profile")];
+
     void LoadSteam()
     {
         SteamPanel.Children.Clear();
         var s = App.Config.SteamStream;
-        string mode = s?.Enabled == true ? s.Mode : "off";
-
-        var modes = new[] { ("off", "Do nothing"), ("virtual", "Use only the virtual screen"), ("screen", "Use only one screen"), ("profile", "Switch to a profile") };
-        var modeBox = new System.Windows.Controls.ComboBox { MinWidth = 300 };
-        foreach (var (_, label) in modes) modeBox.Items.Add(label);
-        modeBox.SelectedIndex = Array.FindIndex(modes, m => m.Item1 == mode);
-        modeBox.SelectionChanged += (_, _) =>
-        {
-            var m = modes[Math.Max(0, modeBox.SelectedIndex)].Item1;
-            Dispatcher.BeginInvoke(() => { App.Update(c => { c.SteamStream ??= new SteamStreamSettings(); c.SteamStream.Mode = m; }); LoadSteam(); });
-        };
-        SteamPanel.Children.Add(Row("When a stream starts", "Steam Remote Play to a Steam Deck, Steam Link or another PC. Streams with Apollo or Sunshine aren't affected.", modeBox));
-        if (s is null || mode == "off") return;
-
         List<MonitorInfo> monitors;
         try { monitors = DisplayManager.GetMonitors(); } catch { monitors = []; }
 
-        if (mode == "virtual")
+        // The default, used by every device without its own choice.
+        AddTarget(s, null, monitors,
+            s?.Devices.Count > 0 || s?.SeenDevices.Count > 0 ? "Other devices" : "When a stream starts",
+            "Steam Remote Play to a Steam Deck, Steam Link or another PC. Streams with Apollo or Sunshine aren't affected.");
+
+        // Each device that has streamed from this PC can have its own choice.
+        foreach (var device in s?.SeenDevices ?? [])
         {
-            var v = monitors.FirstOrDefault(m => VirtualDisplay.IsVirtual(m.HardwareId));
-            if (v is null)
+            var own = s!.Devices.FirstOrDefault(d => string.Equals(d.Key, device, StringComparison.OrdinalIgnoreCase)).Value;
+            AddTarget(own, device, monitors, device, $"When {device} starts streaming.");
+        }
+        if (s is null || s.SeenDevices.Count == 0)
+            SteamPanel.Children.Add(Row("Different screens for each device", "Devices show up here after they've streamed from this PC once, so you can give each its own choice.", new Border()));
+
+        if (s is null || !s.AnyEnabled) return;
+        var targets = new List<StreamTarget> { s }; targets.AddRange(s.Devices.Values);
+
+        if (targets.Any(t => t.Enabled && t.Mode == "virtual"))
+        {
+            if (!monitors.Any(m => VirtualDisplay.IsVirtual(m.HardwareId)))
                 SteamPanel.Children.Add(Row("No virtual screen yet", "Install the virtual display in Settings › Virtual display first.", new Border()));
             var match = new Wpf.Ui.Controls.ToggleSwitch { IsChecked = s.MatchResolution };
             match.Click += (_, _) => App.Update(c => c.SteamStream!.MatchResolution = match.IsChecked == true);
             SteamPanel.Children.Add(Row("Match the device's resolution", "Size the virtual screen to the screen of the device you stream to, for example 1280 × 800 on a Steam Deck.", match));
         }
-        else if (mode == "screen")
+
+        var back = new Wpf.Ui.Controls.ToggleSwitch { IsChecked = s.SwitchBack };
+        back.Click += (_, _) => App.Update(c => c.SteamStream!.SwitchBack = back.IsChecked == true);
+        SteamPanel.Children.Add(Row("Switch back when the stream ends", "Go back to the profile you were using, or turn your screens back on as they were.", back));
+    }
+
+    /// <summary>Rows for one target: what to do, and the screen or profile it needs. <paramref name="device"/> null is the default.</summary>
+    void AddTarget(StreamTarget? t, string? device, List<MonitorInfo> monitors, string title, string description)
+    {
+        // A device without its own choice follows the default ("same").
+        var modes = device is null ? SteamModes : [("same", "Same as other devices"), .. SteamModes];
+        string mode = t is null ? (device is null ? "off" : "same") : t.Enabled ? t.Mode : "off";
+
+        void Change(Action<StreamTarget> change) => App.Update(c =>
+        {
+            c.SteamStream ??= new StreamSettings { Mode = "off" };
+            StreamTarget target = c.SteamStream;
+            if (device is not null)
+            {
+                var key = c.SteamStream.Devices.Keys.FirstOrDefault(k => string.Equals(k, device, StringComparison.OrdinalIgnoreCase)) ?? device;
+                if (!c.SteamStream.Devices.TryGetValue(key, out var own)) c.SteamStream.Devices[key] = own = new StreamTarget();
+                target = own;
+            }
+            change(target);
+        });
+
+        var modeBox = new System.Windows.Controls.ComboBox { MinWidth = 300 };
+        foreach (var (_, label) in modes) modeBox.Items.Add(label);
+        modeBox.SelectedIndex = Array.FindIndex(modes, m => m.Mode == mode);
+        modeBox.SelectionChanged += (_, _) =>
+        {
+            var m = modes[Math.Max(0, modeBox.SelectedIndex)].Mode;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (m == "same") App.Update(c =>
+                {
+                    var key = c.SteamStream?.Devices.Keys.FirstOrDefault(k => string.Equals(k, device, StringComparison.OrdinalIgnoreCase));
+                    if (key is not null) c.SteamStream!.Devices.Remove(key);
+                });
+                else Change(x => x.Mode = m);
+                LoadSteam();
+            });
+        };
+        SteamPanel.Children.Add(Row(title, description, modeBox));
+        if (t is null || !t.Enabled) return;
+
+        if (t.Mode == "screen")
         {
             var names = new List<string>(); var ids = new List<string>();
             foreach (var m in monitors.GroupBy(m => m.HardwareId).Select(g => g.First()))
@@ -101,30 +152,26 @@ public partial class GeneralPage : Page
                     .FirstOrDefault(l => string.Equals(l.HardwareId, m.HardwareId, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(l.Name) && l.Name != m.FriendlyName)?.Name;
                 names.Add(custom ?? m.DisplayName); ids.Add(m.HardwareId);
             }
-            if (s.Screen is not null && !ids.Contains(s.Screen, StringComparer.OrdinalIgnoreCase)) { names.Add($"{s.ScreenName ?? s.Screen} (not connected)"); ids.Add(s.Screen); }
-            var box = new System.Windows.Controls.ComboBox { MinWidth = 300, ItemsSource = names, SelectedIndex = ids.FindIndex(i => string.Equals(i, s.Screen, StringComparison.OrdinalIgnoreCase)) };
+            if (t.Screen is not null && !ids.Contains(t.Screen, StringComparer.OrdinalIgnoreCase)) { names.Add($"{t.ScreenName ?? t.Screen} (not connected)"); ids.Add(t.Screen); }
+            var box = new System.Windows.Controls.ComboBox { MinWidth = 300, ItemsSource = names, SelectedIndex = ids.FindIndex(i => string.Equals(i, t.Screen, StringComparison.OrdinalIgnoreCase)) };
             box.SelectionChanged += (_, _) =>
             {
                 int i = box.SelectedIndex;
-                if (i >= 0) Dispatcher.BeginInvoke(() => App.Update(c => { c.SteamStream!.Screen = ids[i]; c.SteamStream.ScreenName = names[i]; }));
+                if (i >= 0) Dispatcher.BeginInvoke(() => Change(x => { x.Screen = ids[i]; x.ScreenName = names[i]; }));
             };
-            SteamPanel.Children.Add(Row("Screen", "The only screen left on while streaming. It becomes the main display.", box));
+            SteamPanel.Children.Add(Row(device is null ? "Screen" : $"Screen for {device}", "The only screen left on while streaming. It becomes the main display.", box));
         }
-        else
+        else if (t.Mode == "profile")
         {
             var profiles = App.Config.Profiles;
-            var box = new System.Windows.Controls.ComboBox { MinWidth = 300, ItemsSource = profiles.Select(p => p.Name).ToList(), SelectedIndex = profiles.FindIndex(p => p.Id == s.ProfileId) };
+            var box = new System.Windows.Controls.ComboBox { MinWidth = 300, ItemsSource = profiles.Select(p => p.Name).ToList(), SelectedIndex = profiles.FindIndex(p => p.Id == t.ProfileId) };
             box.SelectionChanged += (_, _) =>
             {
                 int i = box.SelectedIndex;
-                if (i >= 0) { var id = profiles[i].Id; Dispatcher.BeginInvoke(() => App.Update(c => c.SteamStream!.ProfileId = id)); }
+                if (i >= 0) { var id = profiles[i].Id; Dispatcher.BeginInvoke(() => Change(x => x.ProfileId = id)); }
             };
-            SteamPanel.Children.Add(Row("Profile", "Switched to when a stream starts, with its sound output and programs, without the keep-this-layout question.", box));
+            SteamPanel.Children.Add(Row(device is null ? "Profile" : $"Profile for {device}", "Switched to when a stream starts, with its sound output and programs, without the keep-this-layout question.", box));
         }
-
-        var back = new Wpf.Ui.Controls.ToggleSwitch { IsChecked = s.SwitchBack };
-        back.Click += (_, _) => App.Update(c => c.SteamStream!.SwitchBack = back.IsChecked == true);
-        SteamPanel.Children.Add(Row("Switch back when the stream ends", mode == "profile" ? "Go back to the profile you were using before." : "Turn your screens back on as they were.", back));
     }
 
     // ---------- sound follows the window ----------

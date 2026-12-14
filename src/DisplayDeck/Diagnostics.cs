@@ -79,7 +79,8 @@ public static class Diagnostics
         sb.AppendLine("**Settings**");
         sb.AppendLine($"- Keep-layout question: {cfg.ConfirmMode}, {cfg.ConfirmSeconds} s · check every {cfg.PollSeconds} s · put windows back: {OnOff(cfg.RestoreWindows)}");
         sb.AppendLine($"- Rescue: {cfg.RescueProfileId ?? "-"} · when no screen is on: {cfg.FallbackProfileId ?? "-"}");
-        sb.AppendLine($"- When Steam streams: {(cfg.SteamStream is { Enabled: true } st ? st.Mode + (st.Mode == "screen" ? " " + st.Screen : st.Mode == "profile" ? " " + st.ProfileId : "") + (st.SwitchBack ? ", switch back" : "") : "off")}");
+        sb.AppendLine($"- When Steam streams: {(cfg.SteamStream is { Enabled: true } st ? st.Mode + (st.Mode == "screen" ? " " + st.Screen : st.Mode == "profile" ? " " + st.ProfileId : "") + (st.SwitchBack ? ", switch back" : "") : "off")}" +
+            (cfg.SteamStream is { Devices.Count: > 0 } sd ? $"; {sd.Devices.Count} device(s) with their own choice: " + string.Join(", ", sd.Devices.Values.Select(d => d.Mode)) : ""));
         sb.AppendLine($"- Sound follows the window: {OnOff(cfg.SoundFollowsWindow)} · TV: {(cfg.Tv is { } tv ? $"set up ({tv.HardwareId ?? "no screen"}{(tv.ScreenOffOnly ? ", screen off only" : "")})" : "no")}");
         sb.AppendLine($"- Home Assistant: {(cfg.Mqtt.Enabled ? "on" : "off")} · Stream Deck plugin: {(Integrations.StreamDeckPlugin.Installed ? "installed" : "not installed")} · workspaces: {cfg.Workspaces.Count}");
         sb.AppendLine();

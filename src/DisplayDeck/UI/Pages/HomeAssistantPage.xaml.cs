@@ -33,9 +33,44 @@ public partial class HomeAssistantPage : Page
         DeviceDescription.Text = $"select.{node}_displays_display_profile picks a profile and shows the active one. " +
                                  $"Each profile also gets a button, such as button.{node}_displays_<profile name>.\n" +
                                  "Matching the Stream Deck keys, there's also a Rescue button, a Sound follows the window switch, a button for each workspace, " +
-                                 "a power switch for your TV (once it's set up), and a volume slider and mute switch for each sound output.";
+                                 "a power switch for your TV (once it's set up), volume sliders and mute switches for each sound output and app, " +
+                                 "microphone mute, and HDR and brightness for each screen.";
         DeviceDescription.TextWrapping = TextWrapping.Wrap;
+
+        _loadingRemoveAfter = true;
+        RemoveAfterBox.ItemsSource = RemoveAfterChoices.Select(c => c.Label).ToList();
+        int i = Array.FindIndex(RemoveAfterChoices, c => c.Days == m.RemoveAfterDays);
+        RemoveAfterBox.SelectedIndex = i >= 0 ? i : Array.FindIndex(RemoveAfterChoices, c => c.Days == 30);
+        _loadingRemoveAfter = false;
         ShowStatus();
+    }
+
+    static readonly (int Days, string Label)[] RemoveAfterChoices = [(7, "After a week"), (30, "After 30 days"), (90, "After 90 days"), (0, "Never")];
+    bool _loadingRemoveAfter;
+
+    void RemoveAfter_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingRemoveAfter || RemoveAfterBox.SelectedIndex < 0) return;
+        int days = RemoveAfterChoices[RemoveAfterBox.SelectedIndex].Days;
+        if (days != App.Config.Mqtt.RemoveAfterDays) App.Update(c => c.Mqtt.RemoveAfterDays = days);
+    }
+
+    async void RemoveNow_Click(object sender, RoutedEventArgs e)
+    {
+        RemoveNowButton.IsEnabled = false;
+        try
+        {
+            var n = await App.RemoveGoneDevicesAsync();
+            RemoveNowText.Text = n switch
+            {
+                null => "Connect to Home Assistant first.",
+                0 => "Nothing to remove: every device Home Assistant has from this PC is connected.",
+                1 => "Removed 1 device.",
+                _ => $"Removed {n} devices.",
+            };
+        }
+        catch (Exception ex) { RemoveNowText.Text = "Couldn't remove them: " + ex.Message; }
+        finally { RemoveNowButton.IsEnabled = true; }
     }
 
     void ShowStatus()

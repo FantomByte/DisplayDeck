@@ -19,7 +19,8 @@ namespace DisplayDeck.Mqtt;
 ///   switch.&lt;node&gt;_displays_mic_mute        and switch.&lt;node&gt;_displays_mic_mute_&lt;key&gt; (default microphone, and each one)
 ///   switch.&lt;node&gt;_displays_hdr_all         and switch.&lt;node&gt;_displays_hdr_&lt;screen&gt; (each screen that supports HDR)
 ///   number.&lt;node&gt;_displays_brightness_all  and number.&lt;node&gt;_displays_brightness_&lt;screen&gt; (each screen with DDC/CI)
-/// Entities for devices that come and go stay, shown as unavailable while gone.
+/// Entities for devices that come and go stay, shown as unavailable while gone, and are removed once the device
+/// hasn't been connected for MqttSettings.RemoveAfterDays (or right away from Settings).
 /// Topic and unique-ID layout is compatible with the original Python bridge, so existing entities carry over.
 /// </summary>
 public sealed class HomeAssistantBridge : IAsyncDisposable
@@ -56,7 +57,24 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     readonly Dictionary<string, string> _screenKeys = new();     // screen slug → hardware ID
     bool _announcing;
 
+    // Cleaning up entities of devices that are gone. Discovery configs are retained by the broker, so reading
+    // ours back shows every entity Home Assistant has from this PC, including ones from earlier runs.
+    /// <summary>Entities that stay however the devices change.</summary>
+    static readonly HashSet<string> FixedDeviceEntities = ["mic_mute", "hdr_all", "brightness_all"];
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> _retained = new();   // "component/obj" → its device availability topic, from the broker
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _availOf = new();     // "component/obj" → device availability topic, for device entities
+    HashSet<string> _announcedConfigs = new();   // "component/obj" of every entity in the last complete announcement
+    readonly HashSet<string> _onlineAvail = new();        // device availability topics that are online now
+    readonly Dictionary<string, string> _lastSeen;        // "component/obj" → yyyy-MM-dd
+    readonly Func<int> _removeAfterDays;
+    DateTime _connectedAt;
+    string? _cleanedOn;
+    readonly SemaphoreSlim _cleanup = new(1, 1);
+    readonly object _knownLock = new();
+
     public event Action<string>? ProfileRequested;     // profile id
+    /// <summary>The dates device entities were last connected changed; save them.</summary>
+    public event Action<Dictionary<string, string>>? LastSeenChanged;
     /// <summary>A command for the app: name and arguments, as for the Stream Deck connection.</summary>
     public event Action<string, Dictionary<string, string>>? CommandRequested;
     public event Action<string>? StatusChanged;
@@ -77,11 +95,15 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     /// <summary>Event types of the "Profile switch" event entity.</summary>
     public static readonly string[] EventTypes = ["switching", "switched", "failed", "reverted"];
 
-    public HomeAssistantBridge(MqttSettings settings, Func<IReadOnlyList<Profile>> profiles, Func<Extras> extras)
+    string ConfigFilter => $"{_s.DiscoveryPrefix}/+/{Node}_display/+/config";
+
+    public HomeAssistantBridge(MqttSettings settings, Func<IReadOnlyList<Profile>> profiles, Func<Extras> extras, Func<int>? removeAfterDays = null)
     {
         _s = settings;
         _profiles = profiles;
         _extras = extras;
+        _lastSeen = new(settings.LastSeen ?? new());
+        _removeAfterDays = removeAfterDays ?? (() => settings.RemoveAfterDays);
         _client = new MqttClientFactory().CreateMqttClient();
         _client.ApplicationMessageReceivedAsync += OnMessage;
         _client.DisconnectedAsync += e =>
@@ -122,9 +144,12 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
                     var result = await _client.ConnectAsync(opts, ct);
                     if (result.ResultCode != MqttClientConnectResultCode.Success)
                         throw new InvalidOperationException(result.ResultCode.ToString());
+                    _retained.Clear();
                     await _client.SubscribeAsync(new MqttClientSubscribeOptionsBuilder()
-                        .WithTopicFilter(SetTopic).WithTopicFilter(HaStatusTopic).WithTopicFilter(CmdTopic + "/#").Build(), ct);
+                        .WithTopicFilter(SetTopic).WithTopicFilter(HaStatusTopic).WithTopicFilter(CmdTopic + "/#").WithTopicFilter(ConfigFilter).Build(), ct);
                     await AnnounceAsync(ct);
+                    _connectedAt = DateTime.UtcNow;
+                    _cleanedOn = null;
                     SetStatus($"Connected to {_s.Host}");
                 }
                 catch (OperationCanceledException) { break; }
@@ -140,6 +165,13 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             else
             {
                 try { await Task.Delay(2000, ct); } catch (OperationCanceledException) { break; }
+                // Once a day, and a little after connecting (when the retained configs have arrived): remove what's gone.
+                if (DateTime.UtcNow - _connectedAt > TimeSpan.FromSeconds(15) && _cleanedOn != Today)
+                {
+                    _cleanedOn = Today;
+                    try { await RemoveGoneAsync(false, ct); }
+                    catch (Exception ex) when (ex is not OperationCanceledException) { Log.Warn("MQTT cleanup: " + ex.Message); }
+                }
             }
         }
     }
@@ -148,6 +180,18 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     {
         var topic = e.ApplicationMessage.Topic;
         var payload = e.ApplicationMessage.ConvertPayloadToString()?.Trim() ?? "";
+        if (topic.StartsWith(_s.DiscoveryPrefix + "/", StringComparison.Ordinal) && topic.EndsWith("/config", StringComparison.Ordinal))
+        {
+            // {prefix}/<component>/<node>_display/<obj>/config: one of ours, retained.
+            var p = topic.Split('/');
+            if (p.Length == 5 && p[2] == $"{Node}_display")
+            {
+                var id = $"{p[1]}/{p[3]}";
+                if (payload.Length == 0) _retained.TryRemove(id, out _);
+                else _retained[id] = DeviceAvail(p[3], payload);
+            }
+            return Task.CompletedTask;
+        }
         if (topic == HaStatusTopic)
         {
             if (payload == "online") _ = AnnounceAsync(_cts.Token);   // Home Assistant restarted
@@ -193,12 +237,135 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>The availability topic of the device an entity belongs to (from its discovery config), or null for entities that always stay.</summary>
+    string? DeviceAvail(string obj, string configJson)
+    {
+        if (FixedDeviceEntities.Contains(obj)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(configJson);
+            if (!doc.RootElement.TryGetProperty("availability", out var a) || a.ValueKind != JsonValueKind.Array) return null;
+            foreach (var t in a.EnumerateArray())
+                if (t.TryGetProperty("topic", out var tp) && tp.GetString() is { } s && s != AvailTopic) return s;
+        }
+        catch (JsonException) { }
+        return null;
+    }
+
+    static string Today => DateTime.Now.ToString("yyyy-MM-dd");
+
+    /// <summary>
+    /// Removes the entities of devices that aren't connected: all of them, or (<paramref name="all"/> false) those not
+    /// seen for the number of days set. Also removes entities of profiles and workspaces deleted while the app was closed.
+    /// Returns how many devices' entities were removed.
+    /// </summary>
+    public async Task<int> RemoveGoneAsync(bool all, CancellationToken ct = default)
+    {
+        if (!_client.IsConnected) return 0;
+        if (ct == default) ct = _cts.Token;
+        await _cleanup.WaitAsync(ct);
+        try
+        {
+            int days = _removeAfterDays();
+            var today = DateTime.Now.Date;
+            var announced = _announcedConfigs;
+            if (announced.Count == 0) return 0;   // not announced yet: can't tell what's current
+            var remove = new List<(string Id, string? Avail)>();
+            var offline = new HashSet<string>();
+            bool changed = false;
+            lock (_lastSeen)
+            {
+                foreach (var (id, retainedAvail) in _retained.ToArray())
+                {
+                    var avail = retainedAvail ?? _availOf.GetValueOrDefault(id);
+                    if (avail is null)
+                    {
+                        // Not a device entity: remove it if it wasn't announced (a profile, workspace or TV deleted while the app was closed, or an old leftover).
+                        if (!announced.Contains(id)) remove.Add((id, null));
+                        continue;
+                    }
+                    if (_onlineAvail.Contains(avail)) continue;
+                    if (!all)
+                    {
+                        if (!_lastSeen.TryGetValue(id, out var seen))
+                        {
+                            // First time we know of it: start counting.
+                            _lastSeen[id] = Today; changed = true;
+                            if (!announced.Contains(id)) offline.Add(avail);
+                            continue;
+                        }
+                        if (days <= 0 || !DateTime.TryParseExact(seen, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
+                            || (today - d).TotalDays < days)
+                        {
+                            // Keep it, but make sure it doesn't look connected (its last state may be from before a restart).
+                            if (!announced.Contains(id)) offline.Add(avail);
+                            continue;
+                        }
+                    }
+                    remove.Add((id, avail));
+                }
+            }
+            foreach (var topic in offline) await PublishAsync(topic, "offline", ct);
+            foreach (var (id, _) in remove) await RemoveEntityAsync(id, ct);
+            lock (_lastSeen) foreach (var (id, _) in remove) changed |= _lastSeen.Remove(id);
+            var removed = remove.Where(r => r.Avail is not null).Select(r => r.Avail).Distinct().ToList();   // one per device
+            if (changed) RaiseLastSeen();
+            if (removed.Count > 0) Log.Info($"MQTT: removed {removed.Count} device(s) from Home Assistant that {(all ? "aren't connected" : $"haven't been connected for {days} days")}.");
+            return removed.Count;
+        }
+        finally { _cleanup.Release(); }
+    }
+
+    async Task RemoveEntityAsync(string id, CancellationToken ct)
+    {
+        var (component, obj) = (id[..id.IndexOf('/')], id[(id.IndexOf('/') + 1)..]);
+        await PublishAsync($"{_s.DiscoveryPrefix}/{component}/{Node}_display/{obj}/config", "", ct);
+        _retained.TryRemove(id, out _);
+        _availOf.TryRemove(id, out _);
+        _announcedExtras.Remove(id);
+        // Forget it, so it's announced again only if the device comes back.
+        string? Rest(string prefix) => obj.StartsWith(prefix, StringComparison.Ordinal) ? obj[prefix.Length..] : null;
+        lock (_knownLock)
+        {
+            if ((Rest("volume_app_") ?? Rest("mute_app_")) is { } app) _knownApps.Remove(app);
+            else if (Rest("mic_mute_") is { } mic) _knownMics.Remove(mic);
+            else if (Rest("hdr_") is { } hdr) _knownHdr.Remove(hdr);
+            else if (Rest("brightness_") is { } br) _knownBright.Remove(br);
+            else if ((Rest("volume_") ?? Rest("mute_")) is { } output) _knownOutputs.Remove(output);
+        }
+    }
+
+    void RaiseLastSeen()
+    {
+        Dictionary<string, string> copy;
+        lock (_lastSeen) copy = new(_lastSeen);
+        LastSeenChanged?.Invoke(copy);
+    }
+
+    /// <summary>Notes the device entities whose device is connected now, for <see cref="RemoveGoneAsync"/>.</summary>
+    void MarkSeen(Dictionary<string, string> states)
+    {
+        bool changed = false;
+        var today = Today;
+        lock (_lastSeen)
+        {
+            foreach (var (topic, value) in states)
+                if (topic.EndsWith("/available", StringComparison.Ordinal))
+                {
+                    if (value == "online") _onlineAvail.Add(topic); else _onlineAvail.Remove(topic);
+                }
+            foreach (var (id, avail) in _availOf)
+                if (_onlineAvail.Contains(avail) && _lastSeen.GetValueOrDefault(id) != today) { _lastSeen[id] = today; changed = true; }
+        }
+        if (changed) RaiseLastSeen();
+    }
+
     static int? Percent(string payload) =>
         double.TryParse(payload, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v >= 0
             ? (int)Math.Round(Math.Min(v, 100)) : null;
 
     /// <summary>Announces the entities that match the Stream Deck actions, and removes ones that went away.</summary>
-    async Task AnnounceExtrasAsync(Dictionary<string, object> device, CancellationToken ct)
+    async Task<HashSet<string>> AnnounceExtrasAsync(Dictionary<string, object> device, CancellationToken ct)
     {
         var x = _extras();
         var now = new HashSet<string>();
@@ -217,6 +384,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             }
             else cfg["availability_topic"] = AvailTopic;
             cfg["device"] = device;
+            if (avail is not null && !FixedDeviceEntities.Contains(obj)) _availOf[$"{component}/{obj}"] = avail;
             await PublishAsync($"{_s.DiscoveryPrefix}/{component}/{Node}_display/{obj}/config", JsonSerializer.Serialize(cfg), ct);
         }
 
@@ -239,8 +407,8 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
                 ["command_topic"] = $"{CmdTopic}/tv", ["state_topic"] = $"{Base}/tv",
             });
         // Sound outputs come and go (a TV's disappears when it's off): keep their entities, shown as unavailable while gone.
-        foreach (var o in x.Outputs) _knownOutputs[o.Key] = o.Name;
-        foreach (var (key, name) in _knownOutputs)
+        lock (_knownLock) foreach (var o in x.Outputs) _knownOutputs[o.Key] = o.Name;
+        foreach (var (key, name) in _knownOutputs.ToArray())
         {
             await Entity("number", "volume_" + key, new()
             {
@@ -258,7 +426,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
 
         // Apps in the volume mixer: there only while they play sound.
         Remember(x);
-        foreach (var (slug, (_, name)) in _knownApps)
+        foreach (var (slug, (_, name)) in _knownApps.ToArray())
         {
             var avail = $"{Base}/app/{slug}/available";
             await Entity("number", "volume_app_" + slug, new()
@@ -280,7 +448,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             ["name"] = "Mute microphone", ["icon"] = "mdi:microphone-off",
             ["command_topic"] = $"{CmdTopic}/mic_mute", ["state_topic"] = $"{Base}/mic_mute",
         }, $"{Base}/mic/default/available");
-        foreach (var (key, name) in _knownMics)
+        foreach (var (key, name) in _knownMics.ToArray())
             await Entity("switch", "mic_mute_" + key, new()
             {
                 ["name"] = "Mute " + name, ["icon"] = "mdi:microphone-off",
@@ -293,7 +461,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             ["name"] = "HDR (all screens)", ["icon"] = "mdi:hdr",
             ["command_topic"] = $"{CmdTopic}/hdr", ["state_topic"] = $"{Base}/hdr",
         }, $"{Base}/hdr/all/available");
-        foreach (var (slug, name) in _knownHdr)
+        foreach (var (slug, name) in _knownHdr.ToArray())
             await Entity("switch", "hdr_" + slug, new()
             {
                 ["name"] = "HDR " + name, ["icon"] = "mdi:hdr",
@@ -305,7 +473,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             ["command_topic"] = $"{CmdTopic}/brightness", ["state_topic"] = $"{Base}/brightness",
             ["min"] = 0, ["max"] = 100, ["step"] = 1, ["unit_of_measurement"] = "%", ["mode"] = "slider",
         }, $"{Base}/brightness/all/available");
-        foreach (var (slug, name) in _knownBright)
+        foreach (var (slug, name) in _knownBright.ToArray())
             await Entity("number", "brightness_" + slug, new()
             {
                 ["name"] = "Brightness " + name, ["icon"] = "mdi:brightness-6",
@@ -322,10 +490,16 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         _announcedExtras.UnionWith(now);
         _lastExtras.Clear();
         await PublishExtrasAsync(ct);
+        return now;
     }
 
     /// <summary>Adds the apps, microphones and screens seen now to those known; true if any is new.</summary>
     bool Remember(Extras x)
+    {
+        lock (_knownLock) return RememberLocked(x);
+    }
+
+    bool RememberLocked(Extras x)
     {
         bool added = false;
         void Add<T>(Dictionary<string, T> d, string key, T value) { if (!d.ContainsKey(key)) added = true; d[key] = value; }
@@ -350,8 +524,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         var x = _extras();
         if (!_announcing && (Remember(x) || x.Outputs.Any(o => !_knownOutputs.ContainsKey(o.Key))))
         {
-            _announcing = true;
-            try { await AnnounceAsync(ct); } finally { _announcing = false; }
+            await AnnounceAsync(ct);
             return;
         }
         var states = new Dictionary<string, string> { [$"{Base}/sound_follow"] = x.SoundFollows ? "ON" : "OFF" };
@@ -363,9 +536,10 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         }
 
         string On(bool b) => b ? "online" : "offline";
-        foreach (var slug in _knownApps.Keys)
+        foreach (var key in _knownOutputs.Keys.ToArray()) states[$"{Base}/volume/{key}/available"] = On(x.Outputs.Any(o => o.Key == key));
+        foreach (var slug in _knownApps.Keys.ToArray())
         {
-            var a = x.Apps.FirstOrDefault(a => _knownApps[slug].AppKey == a.Key);
+            var a = _knownApps.TryGetValue(slug, out var known) ? x.Apps.FirstOrDefault(a => known.AppKey == a.Key) : null;
             states[$"{Base}/app/{slug}/available"] = On(a is not null);
             if (a is null) continue;
             states[$"{Base}/app_volume/{slug}"] = a.Volume.ToString();
@@ -374,7 +548,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         var defMic = x.Mics.FirstOrDefault(m => m.IsDefault);
         states[$"{Base}/mic/default/available"] = On(defMic is not null);
         if (defMic is not null) states[$"{Base}/mic_mute"] = defMic.Muted ? "ON" : "OFF";
-        foreach (var key in _knownMics.Keys)
+        foreach (var key in _knownMics.Keys.ToArray())
         {
             var m = x.Mics.FirstOrDefault(m => m.Key == key);
             states[$"{Base}/mic/{key}/available"] = On(m is not null);
@@ -383,7 +557,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         var hdrScreens = x.Screens.Where(s => s.HdrSupported).ToList();
         states[$"{Base}/hdr/all/available"] = On(hdrScreens.Count > 0);
         if (hdrScreens.Count > 0) states[$"{Base}/hdr"] = hdrScreens.All(s => s.Hdr) ? "ON" : "OFF";
-        foreach (var slug in _knownHdr.Keys)
+        foreach (var slug in _knownHdr.Keys.ToArray())
         {
             var s = hdrScreens.FirstOrDefault(s => Slug(s.Key) == slug);
             states[$"{Base}/hdr/{slug}/available"] = On(s is not null);
@@ -392,12 +566,13 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         var lit = x.Screens.Where(s => s.Brightness is not null).ToList();
         states[$"{Base}/brightness/all/available"] = On(lit.Count > 0);
         if (lit.Count > 0) states[$"{Base}/brightness"] = ((int)Math.Round(lit.Average(s => s.Brightness!.Value))).ToString();
-        foreach (var slug in _knownBright.Keys)
+        foreach (var slug in _knownBright.Keys.ToArray())
         {
             var s = lit.FirstOrDefault(s => Slug(s.Key) == slug);
             states[$"{Base}/brightness/{slug}/available"] = On(s is not null);
             if (s is not null) states[$"{Base}/brightness/{slug}"] = s.Brightness!.Value.ToString();
         }
+        MarkSeen(states);
         try
         {
             foreach (var (topic, value) in states)
@@ -414,7 +589,17 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     public async Task AnnounceAsync(CancellationToken ct = default)
     {
         if (!_client.IsConnected) return;
+        if (ct == default) ct = _cts.Token;
+        await _cleanup.WaitAsync(ct);   // not while removing entities, which goes by what was announced
+        _announcing = true;
+        try { await AnnounceLockedAsync(ct); }
+        finally { _announcing = false; _cleanup.Release(); }
+    }
+
+    async Task AnnounceLockedAsync(CancellationToken ct)
+    {
         var profiles = _profiles();
+        var announced = new HashSet<string> { "select/profile", "sensor/screens", "sensor/sound_output", "event/switch" };
         var device = new Dictionary<string, object>
         {
             ["identifiers"] = new[] { $"displayprofiles_{Node}" },
@@ -475,6 +660,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         {
             var key = p.Id.Replace('-', '_');
             current.Add(key);
+            announced.Add("button/" + key);
             await PublishAsync($"{_s.DiscoveryPrefix}/button/{Node}_display/{key}/config", JsonSerializer.Serialize(new Dictionary<string, object>
             {
                 ["name"] = p.Name,
@@ -492,7 +678,8 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             await PublishAsync($"{_s.DiscoveryPrefix}/button/{Node}_display/{gone}/config", "", ct);
         _announcedButtons.Clear();
         _announcedButtons.UnionWith(current);
-        await AnnounceExtrasAsync(device, ct);
+        announced.UnionWith(await AnnounceExtrasAsync(device, ct));
+        _announcedConfigs = announced;
 
         await PublishAsync(AvailTopic, "online", ct);
         await PublishAsync(StateTopic, _lastState, ct);

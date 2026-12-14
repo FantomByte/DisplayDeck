@@ -597,6 +597,10 @@ public sealed class AppController
     public string BridgeStatus => _config.Mqtt.Enabled ? _bridge?.Status ?? "Starting…" : "Off";
     public bool BridgeConnected => _bridge?.Status.StartsWith("Connected", StringComparison.Ordinal) == true;
 
+    /// <summary>Removes the Home Assistant entities of every device that isn't connected now; returns how many devices, or null if not connected.</summary>
+    public async Task<int?> RemoveGoneDevicesAsync() =>
+        _bridge is { } b && BridgeConnected ? await b.RemoveGoneAsync(all: true) : null;
+
     async Task RestartBridgeIfNeededAsync()
     {
         var m = _config.Mqtt;
@@ -608,8 +612,11 @@ public sealed class AppController
 
         _bridge = new HomeAssistantBridge(m, () => _config.Profiles, () => new HomeAssistantBridge.Extras(
             _config.SoundFollowsWindow, _config.Workspaces, TvConfigured ? _config.Tv!.Name : null, TvIsOn, _outputs, _apps, _mics,
-            _screens.Where(s => !s.Virtual).Select(s => new HomeAssistantBridge.ScreenExtra(s.Key, s.Name, s.HdrSupported, s.Hdr, _brightness.GetValueOrDefault(s.DevicePath))).ToList()));
+            _screens.Where(s => !s.Virtual).Select(s => new HomeAssistantBridge.ScreenExtra(s.Key, s.Name, s.HdrSupported, s.Hdr, _brightness.GetValueOrDefault(s.DevicePath))).ToList()),
+            () => _config.Mqtt.RemoveAfterDays);
         var ui = Application.Current.Dispatcher;
+        // Saved without Update(), which would announce everything to Home Assistant again.
+        _bridge.LastSeenChanged += seen => ui.BeginInvoke(() => { _config.Mqtt.LastSeen = seen; _config.Save(); });
         _bridge.ProfileRequested += id => ui.BeginInvoke(() => _ = SwitchAsync(id, "Home Assistant"));
         _bridge.CommandRequested += (cmd, args) => ui.BeginInvoke(() => _ = RunCommandAsync(cmd, k => args.GetValueOrDefault(k), "Home Assistant"));
         _bridge.StatusChanged += _ => ui.BeginInvoke(() => BridgeStatusChanged?.Invoke());
@@ -795,20 +802,22 @@ public sealed class AppController
                 if (steam.Length == 0) ended = _steamWatch.ForceEnd();
                 foreach (var pr in steam) pr.Dispose();
             }
-            if (start is not null) { Log.Info($"Steam is streaming to {start.Client}" + (start.Width > 0 ? $" ({start.Width}x{start.Height}, {start.Fps:0.#} FPS)." : ".")); _steamPendingStart = start; _steamPendingEnd = false; }
+            if (start is not null) { Log.Info($"Steam is streaming to {start.Client}" + (start.Width > 0 ? $" ({start.Width}x{start.Height}, {start.Fps:0.#} FPS)." : ".")); _steamPendingStart = start; _steamPendingEnd = false; RememberSteamDevice(start.Client); }
             if (ended) { Log.Info("Steam stream ended."); if (_steamPendingStart is not null) _steamPendingStart = null; else _steamPendingEnd = true; }
         }
         catch (Exception ex) { Log.Warn("Steam streaming: " + ex.Message); }
 
         var s = _config.SteamStream;
-        if (s is null || !s.Enabled) { _steamPendingStart = null; _steamPendingEnd = false; _steamReturn = null; return; }
+        if (s is null || !s.AnyEnabled) { _steamPendingStart = null; _steamPendingEnd = false; _steamReturn = null; return; }
         if (_switching) return;   // act once the running switch is done
         if (_steamPendingStart is { } st) { _steamPendingStart = null; _ = SteamStartAsync(s, st); }
         else if (_steamPendingEnd) { _steamPendingEnd = false; _ = SteamEndAsync(s); }
     }
 
-    async Task SteamStartAsync(SteamStreamSettings s, SteamStreamStart st)
+    async Task SteamStartAsync(StreamSettings settings, SteamStreamStart st)
     {
+        var s = settings.For(st.Client);
+        if (!s.Enabled) { Log.Info($"Steam streaming: nothing set for {st.Client}."); return; }
         List<LayoutEntry> before;
         try { before = DisplayManager.CaptureCurrent(); }
         catch (Exception ex) { Log.Warn("Steam streaming: couldn't read the screens: " + ex.Message); return; }
@@ -828,7 +837,7 @@ public sealed class AppController
             var v = monitors.FirstOrDefault(m => VirtualDisplay.IsVirtual(m.HardwareId));
             if (v is null) { Notify("Steam streaming", "There's no virtual screen to stream from. Install one in Settings › Virtual display.", Forms.ToolTipIcon.Warning); return; }
             entry = Entry(v);
-            if (s.MatchResolution && st.Width > 0 && st.Height > 0)
+            if (settings.MatchResolution && st.Width > 0 && st.Height > 0)
             {
                 entry.Width = st.Width; entry.Height = st.Height;
                 entry.RefreshHz = SnapRefresh(st.Fps);
@@ -856,6 +865,17 @@ public sealed class AppController
         };
     }
 
+    /// <summary>Lists a device the first time it streams, so it can get its own target in Settings.</summary>
+    void RememberSteamDevice(string client)
+    {
+        if (string.IsNullOrWhiteSpace(client) || _config.SteamStream?.SeenDevices.Contains(client, StringComparer.OrdinalIgnoreCase) == true) return;
+        Update(c =>
+        {
+            c.SteamStream ??= new StreamSettings { Mode = "off" };
+            if (!c.SteamStream.SeenDevices.Contains(client, StringComparer.OrdinalIgnoreCase)) c.SteamStream.SeenDevices.Add(client);
+        });
+    }
+
     /// <summary>Steam reports 119.88 or 59.94 FPS; virtual screens want a whole refresh rate.</summary>
     static int SnapRefresh(double fps)
     {
@@ -865,7 +885,7 @@ public sealed class AppController
         return (int)Math.Round(fps);
     }
 
-    async Task SteamEndAsync(SteamStreamSettings s)
+    async Task SteamEndAsync(StreamSettings s)
     {
         if (_steamReturn is not { } back) return;
         _steamReturn = null;

@@ -94,5 +94,26 @@
                 </StackPanel>
             </ui:CardControl.Header>
         </ui:CardControl>
+
+        <ui:CardControl Icon="{ui:SymbolIcon History24}" Margin="0,4,0,0">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Remove old devices" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap"
+                               Text="Sound outputs, apps, microphones and screens that haven't been connected for this long are taken out of Home Assistant. They come back if you connect them again." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ComboBox x:Name="RemoveAfterBox" MinWidth="160" SelectionChanged="RemoveAfter_Changed" />
+        </ui:CardControl>
+        <ui:CardControl Icon="{ui:SymbolIcon Delete24}" Margin="0,4,0,0">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Remove unavailable devices now" />
+                    <TextBlock x:Name="RemoveNowText" Style="{StaticResource CardDescription}" TextWrapping="Wrap"
+                               Text="Takes out every device that isn't connected right now, such as a headset that's switched off." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:Button x:Name="RemoveNowButton" Content="Remove" Click="RemoveNow_Click" />
+        </ui:CardControl>
     </StackPanel>
 </Page>

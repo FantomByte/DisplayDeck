@@ -85,6 +85,10 @@ public sealed class MqttSettings
     public string DiscoveryPrefix { get; set; } = "homeassistant";
     /// <summary>Node ID used in topics and unique IDs. Defaults to the computer name.</summary>
     public string NodeId { get; set; } = "";
+    /// <summary>When each device with Home Assistant entities (sound output, app, microphone, screen) was last connected, as yyyy-MM-dd.</summary>
+    public Dictionary<string, string> LastSeen { get; set; } = new();
+    /// <summary>Remove entities of devices that haven't been connected for this many days; 0 keeps them.</summary>
+    public int RemoveAfterDays { get; set; } = 30;
 
     [JsonIgnore]
     public string Password
@@ -121,7 +125,7 @@ public sealed class AppConfig
     /// <summary>Profile to switch to when no screen is on (e.g. the virtual display); null does nothing.</summary>
     public string? FallbackProfileId { get; set; }
     /// <summary>What to do with the screens while Steam Remote Play streams from this PC; null does nothing.</summary>
-    public SteamStreamSettings? SteamStream { get; set; }
+    public StreamSettings? SteamStream { get; set; }
     /// <summary>Port on 127.0.0.1 for the Stream Deck plugin.</summary>
     public int StreamDeckPort { get; set; } = 47821;
     /// <summary>Secret the Stream Deck plugin sends with every request; created on first start.</summary>
@@ -307,21 +311,36 @@ public sealed class TvSettings
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("DisplayDeck.tv");
 }
 
-/// <summary>Screens to use while Steam Remote Play streams from this PC.</summary>
-public sealed class SteamStreamSettings
+/// <summary>What to do when a stream starts.</summary>
+public class StreamTarget
 {
-    /// <summary>"virtual": only the virtual screen. "screen": only <see cref="Screen"/>. "profile": switch to <see cref="ProfileId"/>. Anything else does nothing.</summary>
+    /// <summary>"virtual": only the virtual screen. "screen": only <see cref="Screen"/>. "profile": switch to <see cref="ProfileId"/>. "off" (or anything else) does nothing.</summary>
     public string Mode { get; set; } = "virtual";
     /// <summary>Monitor hardware ID for "screen".</summary>
     public string? Screen { get; set; }
     public string? ScreenName { get; set; }
     public string? ProfileId { get; set; }
+
+    [JsonIgnore] public bool Enabled => Mode is "virtual" or "screen" or "profile";
+}
+
+/// <summary>Screens to use while Steam Remote Play streams from this PC.</summary>
+public sealed class StreamSettings : StreamTarget
+{
     /// <summary>For "virtual": size the virtual screen to the streaming device's resolution.</summary>
     public bool MatchResolution { get; set; } = true;
     /// <summary>Put the screens back as they were when the stream ends.</summary>
     public bool SwitchBack { get; set; } = true;
+    /// <summary>A different target for a device, by the name the streaming app gives it (e.g. "steamdeck").</summary>
+    public Dictionary<string, StreamTarget> Devices { get; set; } = new();
+    /// <summary>Devices that have streamed from this PC, so they can be picked in Settings.</summary>
+    public List<string> SeenDevices { get; set; } = new();
 
-    [JsonIgnore] public bool Enabled => Mode is "virtual" or "screen" or "profile";
+    /// <summary>The target for a device: its own, or the default. Names are matched ignoring case (JSON loading drops a dictionary's comparer).</summary>
+    public StreamTarget For(string? device) =>
+        device is null ? this : Devices.FirstOrDefault(d => string.Equals(d.Key, device, StringComparison.OrdinalIgnoreCase)).Value ?? this;
+
+    [JsonIgnore] public bool AnyEnabled => Enabled || Devices.Values.Any(d => d.Enabled);
 }
 
 /// <summary>A named set of programs, each opened if needed and placed on a screen.</summary>
