@@ -120,6 +120,8 @@ public sealed class AppConfig
     public bool RestoreWindows { get; set; } = true;
     /// <summary>Profile to switch to when no screen is on (e.g. the virtual display); null does nothing.</summary>
     public string? FallbackProfileId { get; set; }
+    /// <summary>What to do with the screens while Steam Remote Play streams from this PC; null does nothing.</summary>
+    public SteamStreamSettings? SteamStream { get; set; }
     /// <summary>Port on 127.0.0.1 for the Stream Deck plugin.</summary>
     public int StreamDeckPort { get; set; } = 47821;
     /// <summary>Secret the Stream Deck plugin sends with every request; created on first start.</summary>
@@ -303,6 +305,23 @@ public sealed class TvSettings
     }
 
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("DisplayDeck.tv");
+}
+
+/// <summary>Screens to use while Steam Remote Play streams from this PC.</summary>
+public sealed class SteamStreamSettings
+{
+    /// <summary>"virtual": only the virtual screen. "screen": only <see cref="Screen"/>. "profile": switch to <see cref="ProfileId"/>. Anything else does nothing.</summary>
+    public string Mode { get; set; } = "virtual";
+    /// <summary>Monitor hardware ID for "screen".</summary>
+    public string? Screen { get; set; }
+    public string? ScreenName { get; set; }
+    public string? ProfileId { get; set; }
+    /// <summary>For "virtual": size the virtual screen to the streaming device's resolution.</summary>
+    public bool MatchResolution { get; set; } = true;
+    /// <summary>Put the screens back as they were when the stream ends.</summary>
+    public bool SwitchBack { get; set; } = true;
+
+    [JsonIgnore] public bool Enabled => Mode is "virtual" or "screen" or "profile";
 }
 
 /// <summary>A named set of programs, each opened if needed and placed on a screen.</summary>

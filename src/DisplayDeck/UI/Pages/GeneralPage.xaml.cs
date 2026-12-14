@@ -56,7 +56,75 @@ public partial class GeneralPage : Page
         LoadMonitors();
         SoundFollowSwitch.IsChecked = App.Config.SoundFollowsWindow;
         LoadSoundFollow();
+        LoadSteam();
         _loading = false;
+    }
+
+    // ---------- Steam streaming ----------
+
+    void LoadSteam()
+    {
+        SteamPanel.Children.Clear();
+        var s = App.Config.SteamStream;
+        string mode = s?.Enabled == true ? s.Mode : "off";
+
+        var modes = new[] { ("off", "Do nothing"), ("virtual", "Use only the virtual screen"), ("screen", "Use only one screen"), ("profile", "Switch to a profile") };
+        var modeBox = new System.Windows.Controls.ComboBox { MinWidth = 300 };
+        foreach (var (_, label) in modes) modeBox.Items.Add(label);
+        modeBox.SelectedIndex = Array.FindIndex(modes, m => m.Item1 == mode);
+        modeBox.SelectionChanged += (_, _) =>
+        {
+            var m = modes[Math.Max(0, modeBox.SelectedIndex)].Item1;
+            Dispatcher.BeginInvoke(() => { App.Update(c => { c.SteamStream ??= new SteamStreamSettings(); c.SteamStream.Mode = m; }); LoadSteam(); });
+        };
+        SteamPanel.Children.Add(Row("When a stream starts", "Steam Remote Play to a Steam Deck, Steam Link or another PC. Streams with Apollo or Sunshine aren't affected.", modeBox));
+        if (s is null || mode == "off") return;
+
+        List<MonitorInfo> monitors;
+        try { monitors = DisplayManager.GetMonitors(); } catch { monitors = []; }
+
+        if (mode == "virtual")
+        {
+            var v = monitors.FirstOrDefault(m => VirtualDisplay.IsVirtual(m.HardwareId));
+            if (v is null)
+                SteamPanel.Children.Add(Row("No virtual screen yet", "Install the virtual display in Settings › Virtual display first.", new Border()));
+            var match = new Wpf.Ui.Controls.ToggleSwitch { IsChecked = s.MatchResolution };
+            match.Click += (_, _) => App.Update(c => c.SteamStream!.MatchResolution = match.IsChecked == true);
+            SteamPanel.Children.Add(Row("Match the device's resolution", "Size the virtual screen to the screen of the device you stream to, for example 1280 × 800 on a Steam Deck.", match));
+        }
+        else if (mode == "screen")
+        {
+            var names = new List<string>(); var ids = new List<string>();
+            foreach (var m in monitors.GroupBy(m => m.HardwareId).Select(g => g.First()))
+            {
+                var custom = App.Config.Profiles.SelectMany(p => p.Layout)
+                    .FirstOrDefault(l => string.Equals(l.HardwareId, m.HardwareId, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(l.Name) && l.Name != m.FriendlyName)?.Name;
+                names.Add(custom ?? m.DisplayName); ids.Add(m.HardwareId);
+            }
+            if (s.Screen is not null && !ids.Contains(s.Screen, StringComparer.OrdinalIgnoreCase)) { names.Add($"{s.ScreenName ?? s.Screen} (not connected)"); ids.Add(s.Screen); }
+            var box = new System.Windows.Controls.ComboBox { MinWidth = 300, ItemsSource = names, SelectedIndex = ids.FindIndex(i => string.Equals(i, s.Screen, StringComparison.OrdinalIgnoreCase)) };
+            box.SelectionChanged += (_, _) =>
+            {
+                int i = box.SelectedIndex;
+                if (i >= 0) Dispatcher.BeginInvoke(() => App.Update(c => { c.SteamStream!.Screen = ids[i]; c.SteamStream.ScreenName = names[i]; }));
+            };
+            SteamPanel.Children.Add(Row("Screen", "The only screen left on while streaming. It becomes the main display.", box));
+        }
+        else
+        {
+            var profiles = App.Config.Profiles;
+            var box = new System.Windows.Controls.ComboBox { MinWidth = 300, ItemsSource = profiles.Select(p => p.Name).ToList(), SelectedIndex = profiles.FindIndex(p => p.Id == s.ProfileId) };
+            box.SelectionChanged += (_, _) =>
+            {
+                int i = box.SelectedIndex;
+                if (i >= 0) { var id = profiles[i].Id; Dispatcher.BeginInvoke(() => App.Update(c => c.SteamStream!.ProfileId = id)); }
+            };
+            SteamPanel.Children.Add(Row("Profile", "Switched to when a stream starts, with its sound output and programs, without the keep-this-layout question.", box));
+        }
+
+        var back = new Wpf.Ui.Controls.ToggleSwitch { IsChecked = s.SwitchBack };
+        back.Click += (_, _) => App.Update(c => c.SteamStream!.SwitchBack = back.IsChecked == true);
+        SteamPanel.Children.Add(Row("Switch back when the stream ends", mode == "profile" ? "Go back to the profile you were using before." : "Turn your screens back on as they were.", back));
     }
 
     // ---------- sound follows the window ----------

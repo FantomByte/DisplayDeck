@@ -11,6 +11,7 @@ using DisplayDeck.Audio;
 using DisplayDeck.Config;
 using DisplayDeck.Display;
 using DisplayDeck.Hotkeys;
+using DisplayDeck.Integrations;
 using DisplayDeck.Mqtt;
 using DisplayDeck.Switching;
 using DisplayDeck.Updates;
@@ -491,7 +492,7 @@ public sealed class AppController
     static readonly HashSet<string> LocalSources = new(StringComparer.OrdinalIgnoreCase) { "hotkey", "tray", "settings" };
 
     bool ShouldConfirm(Profile target, Profile? previous, string source) =>
-        !source.StartsWith("rescue", StringComparison.Ordinal) && target.ConfirmLayout && previous?.Id != target.Id && _config.ConfirmMode switch
+        !source.StartsWith("rescue", StringComparison.Ordinal) && !source.StartsWith(SteamSource, StringComparison.Ordinal) && target.ConfirmLayout && previous?.Id != target.Id && _config.ConfirmMode switch
         {
             "Always" => true,
             "Local" => LocalSources.Contains(source),
@@ -546,12 +547,13 @@ public sealed class AppController
     /// <summary>Leave the old profile's programs, apply displays and HDR, set the sound output, start the new profile's programs.</summary>
     string? _lastError;
 
-    async Task<bool> RunSwitchAsync(Profile p, Profile? previous)
+    /// <param name="screensOnly">Change only screens (and the profile's sound, if any): leave programs, windows and workspaces alone.</param>
+    async Task<bool> RunSwitchAsync(Profile p, Profile? previous, bool screensOnly = false)
     {
         _switching = true;
         SwitchingToId = string.IsNullOrEmpty(p.Id) ? null : p.Id;
         Changed?.Invoke();
-        bool changing = previous?.Id != p.Id;
+        bool changing = previous?.Id != p.Id && !screensOnly;
         try
         {
             if (changing && previous is not null)
@@ -585,7 +587,7 @@ public sealed class AppController
                 try { ProgramRunner.OnEnter(p); }
                 catch (Exception ex) { Notify($"Couldn't start the program for {p.Name}", ex.Message, Forms.ToolTipIcon.Warning); }
             }
-            _lastSwitchedId = string.IsNullOrEmpty(p.Id) ? null : p.Id;
+            if (!screensOnly) _lastSwitchedId = string.IsNullOrEmpty(p.Id) ? null : p.Id;
             var workspace = changing && !string.IsNullOrEmpty(p.WorkspaceId) ? _config.FindWorkspace(p.WorkspaceId) : null;
             bool restore = changing && _config.RestoreWindows && !string.IsNullOrEmpty(p.Id) && WindowLayouts.Has(p.Id);
             if (restore || workspace is not null) _ = RestoreWindowsAsync(restore ? p.Id : null, workspace);
@@ -641,10 +643,117 @@ public sealed class AppController
         else if (profileId is not null) WindowLayouts.Restore(profileId);
     }
 
+    // ---------- Steam Remote Play ----------
+
+    const string SteamSource = "Steam streaming";
+    readonly SteamStreamWatcher _steamWatch = new();
+    SteamStreamStart? _steamPendingStart;
+    bool _steamPendingEnd;
+    /// <summary>Where to go back to when the stream ends: a profile ("profile" mode) or the screens as they were.</summary>
+    (string? ProfileId, List<LayoutEntry> Layout)? _steamReturn;
+
+    void CheckSteamStream()
+    {
+        try
+        {
+            var (start, ended) = _steamWatch.Poll();
+            if (_steamWatch.Active && start is null && !ended)
+            {
+                var steam = Process.GetProcessesByName("steam");
+                if (steam.Length == 0) ended = _steamWatch.ForceEnd();
+                foreach (var pr in steam) pr.Dispose();
+            }
+            if (start is not null) { Log.Info($"Steam is streaming to {start.Client}" + (start.Width > 0 ? $" ({start.Width}x{start.Height}, {start.Fps:0.#} FPS)." : ".")); _steamPendingStart = start; _steamPendingEnd = false; }
+            if (ended) { Log.Info("Steam stream ended."); if (_steamPendingStart is not null) _steamPendingStart = null; else _steamPendingEnd = true; }
+        }
+        catch (Exception ex) { Log.Warn("Steam streaming: " + ex.Message); }
+
+        var s = _config.SteamStream;
+        if (s is null || !s.Enabled) { _steamPendingStart = null; _steamPendingEnd = false; _steamReturn = null; return; }
+        if (_switching) return;   // act once the running switch is done
+        if (_steamPendingStart is { } st) { _steamPendingStart = null; _ = SteamStartAsync(s, st); }
+        else if (_steamPendingEnd) { _steamPendingEnd = false; _ = SteamEndAsync(s); }
+    }
+
+    async Task SteamStartAsync(SteamStreamSettings s, SteamStreamStart st)
+    {
+        List<LayoutEntry> before;
+        try { before = DisplayManager.CaptureCurrent(); }
+        catch (Exception ex) { Log.Warn("Steam streaming: couldn't read the screens: " + ex.Message); return; }
+        _steamReturn = (s.Mode == "profile" ? CurrentProfileId : null, before);
+
+        if (s.Mode == "profile")
+        {
+            if (s.ProfileId is null || _config.Find(s.ProfileId) is not { } p) { Notify("Steam streaming", "The profile chosen for Steam streaming no longer exists.", Forms.ToolTipIcon.Warning); return; }
+            if (CurrentProfileId != p.Id) await SwitchAsync(p.Id, SteamSource);
+            return;
+        }
+
+        var monitors = DisplayManager.GetMonitors();
+        LayoutEntry entry;
+        if (s.Mode == "virtual")
+        {
+            var v = monitors.FirstOrDefault(m => VirtualDisplay.IsVirtual(m.HardwareId));
+            if (v is null) { Notify("Steam streaming", "There's no virtual screen to stream from. Install one in Settings › Virtual display.", Forms.ToolTipIcon.Warning); return; }
+            entry = Entry(v);
+            if (s.MatchResolution && st.Width > 0 && st.Height > 0)
+            {
+                entry.Width = st.Width; entry.Height = st.Height;
+                entry.RefreshHz = SnapRefresh(st.Fps);
+            }
+        }
+        else
+        {
+            var m = monitors.FirstOrDefault(x => string.Equals(x.HardwareId, s.Screen, StringComparison.OrdinalIgnoreCase));
+            if (m is null) { Notify("Steam streaming", $"{s.ScreenName ?? s.Screen ?? "The chosen screen"} isn't connected, so the screens weren't changed.", Forms.ToolTipIcon.Warning); return; }
+            entry = Entry(m);
+            if (!m.Active) { entry.Width = 0; entry.Height = 0; entry.RefreshHz = 0; }   // let Windows pick its usual mode
+        }
+        var layout = new Profile { Id = "", Name = "Steam streaming", Layout = [entry], ConfirmLayout = false };
+        var current = monitors.Where(m => m.Active).ToList();
+        if (current.Count == 1 && current[0].DevicePath == entry.DevicePath && (entry.Width == 0 || (current[0].Width == entry.Width && current[0].Height == entry.Height)))
+            return;   // already just that screen
+        Log.Info($"Switch to {entry.Label} only, requested by {SteamSource}.");
+        await RunSwitchAsync(layout, null, screensOnly: true);
+        RefreshCurrent(force: true);
+
+        static LayoutEntry Entry(MonitorInfo m) => new()
+        {
+            HardwareId = m.HardwareId, DevicePath = m.DevicePath, Name = m.FriendlyName, Primary = true,
+            Width = m.Active ? m.Width : 0, Height = m.Active ? m.Height : 0, RefreshHz = m.Active ? (int)Math.Round(m.RefreshHz) : 0,
+        };
+    }
+
+    /// <summary>Steam reports 119.88 or 59.94 FPS; virtual screens want a whole refresh rate.</summary>
+    static int SnapRefresh(double fps)
+    {
+        if (fps <= 0) return 0;
+        foreach (var hz in new[] { 30, 60, 75, 90, 100, 120, 144, 165, 240 })
+            if (Math.Abs(fps - hz) <= 2) return hz;
+        return (int)Math.Round(fps);
+    }
+
+    async Task SteamEndAsync(SteamStreamSettings s)
+    {
+        if (_steamReturn is not { } back) return;
+        _steamReturn = null;
+        if (!s.SwitchBack) return;
+        if (back.ProfileId is not null && _config.Find(back.ProfileId) is { } p)
+        {
+            await SwitchAsync(p.Id, SteamSource + " ended");
+            return;
+        }
+        if (back.Layout.Count == 0) return;
+        Log.Info($"Putting {back.Layout.Count} screen(s) back after {SteamSource}.");
+        await RunSwitchAsync(new Profile { Id = "", Name = "screens before streaming", Layout = back.Layout, ConfirmLayout = false }, null, screensOnly: true);
+        RefreshCurrent(force: true);
+    }
+
     // ---------- automatic switching ----------
 
     void WatchTick()
     {
+        CheckSteamStream();
         try { _sound.Tick(); } catch (Exception ex) { Log.Warn("Sound follows the window: " + ex.Message); }
         if (!_switching) RefreshOutputs();
         if (TvConfigured && ++_tvTick % 2 == 0) _ = CheckTvAsync();   // every ~6 s

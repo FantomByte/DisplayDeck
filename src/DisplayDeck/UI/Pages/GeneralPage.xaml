@@ -90,6 +90,16 @@
             <ComboBox x:Name="FallbackBox" MinWidth="250" SelectionChanged="Fallback_SelectionChanged" />
         </ui:CardControl>
 
+        <ui:CardExpander Icon="{ui:SymbolIcon Games24}" Margin="0,4,0,0" IsExpanded="False">
+            <ui:CardExpander.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="When Steam streams" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="While Steam Remote Play streams from this PC, turn the other screens off, so games and the desktop show up on the screen you stream." />
+                </StackPanel>
+            </ui:CardExpander.Header>
+            <StackPanel x:Name="SteamPanel" Margin="40,0,0,0" />
+        </ui:CardExpander>
+
         <ui:CardExpander Icon="{ui:SymbolIcon SoundSource24}" Margin="0,4,0,0" IsExpanded="False">
             <ui:CardExpander.Header>
                 <Grid>
