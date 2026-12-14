@@ -124,6 +124,21 @@ function Draw-Hdr($g, [int]$size, [System.Drawing.Color]$color, [float]$top, [fl
     $g.DrawString('HDR', $font, (New-Object System.Drawing.SolidBrush($color)), (New-Object System.Drawing.RectangleF($x, ($y + $h * 0.04), $s, $h)), $fmt)
 }
 
+# A monitor with an arrow coming into the screen from the left: input source.
+function Draw-Input($g, [int]$size, [System.Drawing.Color]$color, [float]$top, [float]$scale) {
+    Draw-Monitor $g $size $color $top $scale
+    $s = $size * $scale
+    $x = ($size - $s) / 2; $y = $size * $top; $sh = $s * 0.62
+    $pen = New-Object System.Drawing.Pen($color, [Math]::Max(1.5, $size * 0.045)); $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
+    $cy = $y + $sh / 2
+    $g.DrawLine($pen, $x - $s * 0.1, $cy, $x + $s * 0.58, $cy)
+    $tip = [System.Drawing.PointF[]]@(
+        (New-Object System.Drawing.PointF(($x + $s * 0.42), ($cy - $sh * 0.24))),
+        (New-Object System.Drawing.PointF(($x + $s * 0.6), $cy)),
+        (New-Object System.Drawing.PointF(($x + $s * 0.42), ($cy + $sh * 0.24))))
+    $g.DrawLines($pen, $tip)
+}
+
 function Save-Image([string]$name, [int]$size, [scriptblock]$draw) {
     $bmp = New-Object System.Drawing.Bitmap($size, $size)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -181,6 +196,9 @@ foreach ($pair in @(@('', 72), @('@2x', 144))) {
     Save-Image "key-mic-muted$sfx.png" $n { param($g, $n) $g.Clear($dark); Draw-Mic $g $n $grey 0.12 0.48 -Muted -strike $amber }
     # Brightness
     Save-Image "key-brightness$sfx.png" $n { param($g, $n) $g.Clear($dark); Draw-Sun $g $n $white 0.1 0.52 }
+    # Monitor input: grey when the monitor shows another input, white on blue when it shows this one
+    Save-Image "key-input-off$sfx.png" $n { param($g, $n) $g.Clear($dark); Draw-Input $g $n $grey 0.16 0.5 }
+    Save-Image "key-input-on$sfx.png" $n { param($g, $n) $g.Clear($blue); Draw-Input $g $n $white 0.16 0.5 }
 }
 # Icons on the Stream Deck+ dial's screen
 foreach ($pair in @(@('', 72), @('@2x', 144))) {
@@ -197,6 +215,7 @@ foreach ($pair in @(@('', 20), @('@2x', 40))) {
     Save-Image "hdr-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Hdr $g $n $white 0.18 1.0 }
     Save-Image "mic-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Mic $g $n $white 0.04 0.9 }
     Save-Image "brightness-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Sun $g $n $white 0.02 0.96 }
+    Save-Image "input-action$($pair[0]).png" $pair[1] { param($g, $n) Draw-Input $g $n $white 0.12 0.84 }
 }
 foreach ($pair in @(@('', 28), @('@2x', 56))) {
     Save-Image "plugin$($pair[0]).png" $pair[1] { param($g, $n) Draw-Monitor $g $n $white 0.12 0.9 -Check -checkColor $white }

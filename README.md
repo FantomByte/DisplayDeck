@@ -132,6 +132,8 @@ In **Settings › General**:
 
 The app checks GitHub for a new release twice a day and shows a notification. **Settings › About** shows what's new and installs the update with one click: it downloads the release, replaces the exe and restarts. Turn the automatic check off on the same page.
 
+**Test versions:** turn on **Get test versions** in **Settings › About** to also get pre-releases (tags like `v0.9.0-beta.1`) and try new features before they're released. Turn it off to stay on regular releases: you move to the next one when it comes out.
+
 ## Home Assistant
 
 1. In Home Assistant, create a user for the app (Settings › People › Users). With the Mosquitto broker app, Home Assistant users work as MQTT logins.
@@ -193,8 +195,9 @@ MQTT topics (node ID defaults to the lowercase computer name):
 | `displayprofiles/<node>/cmd/mic_mute[/<key>]` | `ON`, `OFF` or `toggle` for the default microphone, or one by key (state in `.../mic_mute[/<key>]`) |
 | `displayprofiles/<node>/cmd/hdr[/<screen>]` | `ON`, `OFF` or `toggle` for every HDR screen, or one (state in `.../hdr[/<screen>]`) |
 | `displayprofiles/<node>/cmd/brightness[/<screen>]` | Brightness 0–100 for every screen with DDC/CI, or one (state in `.../brightness[/<screen>]`) |
+| `displayprofiles/<node>/cmd/input/<screen>` | An input name such as `HDMI 1` or `DisplayPort 1` (state in `.../input/<screen>`) |
 
-Everything the Stream Deck plugin can do has a matching entity: the profile select and buttons, **Rescue**, **Sound follows the window**, a button per workspace, **TV power**, and, for each device, **Volume**/**Mute** sliders and switches for sound outputs and apps, **Mute microphone** (the default one, plus one per microphone), **HDR** (all screens, plus one per screen that supports it) and **Brightness** (all screens, plus one per monitor that answers over DDC/CI). Apps get entities the first time they play sound while DisplayDeck runs. Devices that are unplugged, turned off or not playing show as unavailable, and are removed from Home Assistant once they haven't been connected for 30 days (change this, or remove them right away, under **Settings › Home Assistant › Remove old devices**). Entities of profiles and workspaces deleted while DisplayDeck was closed are removed the next time it connects. If you don't want the sound entities (volume and mute for outputs and apps, and microphone mute), turn off **Settings › Home Assistant › Sound controls**; the ones already there are removed.
+Everything the Stream Deck plugin can do has a matching entity: the profile select and buttons, **Rescue**, **Sound follows the window**, a button per workspace, **TV power**, and, for each device, **Volume**/**Mute** sliders and switches for sound outputs and apps, **Mute microphone** (the default one, plus one per microphone), **HDR** (all screens, plus one per screen that supports it) and **Brightness** (all screens, plus one per monitor that answers over DDC/CI) and **Input** (a select for each such monitor). Apps get entities the first time they play sound while DisplayDeck runs. Devices that are unplugged, turned off or not playing show as unavailable, and are removed from Home Assistant once they haven't been connected for 30 days (change this, or remove them right away, under **Settings › Home Assistant › Remove old devices**). Entities of profiles and workspaces deleted while DisplayDeck was closed are removed the next time it connects. If you don't want the sound entities (volume and mute for outputs and apps, and microphone mute), turn off **Settings › Home Assistant › Sound controls**; the ones already there are removed.
 
 ## Stream Deck
 
@@ -209,6 +212,8 @@ Everything the Stream Deck plugin can do has a matching entity: the profile sele
 - **Mic mute**: mutes or unmutes the default microphone, or one you pick; shows a struck-out mic while it is muted, however it was muted.
 - **HDR**: turns HDR on or off for one screen, or every screen that is on and supports it; lit while HDR is on.
 - **Brightness**, for **Stream Deck+** dials (also works on keys): one monitor, or all of them, over DDC/CI like the monitor's own buttons. Turn to change it; push to switch between full brightness and a level you choose. DDC/CI must be on in the monitor's menu; TVs and virtual screens usually don't support it.
+
+- **Monitor input**: switches a monitor to another input over DDC/CI, for example to a console or a work laptop, and lights up while the monitor shows it. Optionally, pressing again goes back to another input. The list shows the inputs the monitor reports. To switch back from the key, the monitor has to stay connected to this PC while it shows the other input; most do over HDMI, some turn the PC's input off over DisplayPort.
 
 After updating DisplayDeck, click **Reinstall plugin** on the Stream Deck page to get new keys.
 
@@ -250,7 +255,13 @@ Requires the .NET 10 SDK.
 dotnet publish src/DisplayDeck -c Release -o publish
 ```
 
-This produces a self-contained single `DisplayDeck.exe` in `publish/`. Pushing a tag like `v1.0.0` builds it on GitHub Actions and attaches the zip to a release.
+This produces a self-contained single `DisplayDeck.exe` in `publish/`. Pushing a tag like `v1.0.0` builds it on GitHub Actions and attaches the zip to a release; a tag like `v1.0.0-beta.1` makes a pre-release, offered only to people who turned on **Get test versions**.
+
+Tests run on every push and must pass before anything is built or released:
+
+```
+dotnet test tests/DisplayDeck.Tests
+```
 
 ## Code signing policy
 

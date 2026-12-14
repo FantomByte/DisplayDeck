@@ -159,6 +159,8 @@ public sealed class AppController
             {
                 key = s.Key, name = s.Name, hdrSupported = s.HdrSupported, hdr = s.Hdr, isVirtual = s.Virtual,
                 brightness = _brightness.GetValueOrDefault(s.DevicePath),
+                input = _inputs.GetValueOrDefault(s.DevicePath),
+                inputs = InputsOf(s).Select(c => new { code = c, name = Display.Ddc.InputName(c) }),
             }),
         });
         _api.Publish(json);
@@ -188,6 +190,7 @@ public sealed class AppController
             case "mic-mute": SetMicMute(arg("device"), OnOff(arg("on"))); return true;
             case "hdr": SetHdr(arg("screen"), OnOff(arg("on"))); return true;
             case "brightness": await ChangeBrightnessAsync(arg("screen"), arg("set"), arg("delta")); return true;
+            case "input": await SetInputAsync(arg("screen"), arg("input"), arg("back"), source); return true;
             default: return false;
         }
     }
@@ -285,6 +288,51 @@ public sealed class AppController
     readonly Dictionary<string, int?> _brightness = new(StringComparer.OrdinalIgnoreCase);
     readonly SemaphoreSlim _ddc = new(1, 1);
     DateTime _brightnessReadAt;
+    /// <summary>The input each screen shows, by device path; null: it doesn't say.</summary>
+    readonly Dictionary<string, int?> _inputs = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The inputs each monitor lists in its DDC/CI capabilities, by hardware ID; empty: it doesn't list them.</summary>
+    readonly Dictionary<string, List<int>> _inputCaps = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The inputs to offer for a screen: those it lists, or the common ones if it doesn't. None for screens that don't answer over DDC/CI.</summary>
+    IReadOnlyList<int> InputsOf(ScreenState s)
+    {
+        if (s.Virtual || _brightness.GetValueOrDefault(s.DevicePath) is null && _inputs.GetValueOrDefault(s.DevicePath) is null) return [];
+        var list = _inputCaps.GetValueOrDefault(s.Key) is { Count: > 0 } l ? l.ToList() : Ddc.Inputs.Select(i => i.Code).ToList();
+        if (_inputs.GetValueOrDefault(s.DevicePath) is { } cur && !list.Contains(cur)) list.Add(cur);
+        return list;
+    }
+
+    /// <summary>
+    /// Switches a screen to another input over DDC/CI. With <paramref name="back"/>, a screen already on <paramref name="input"/>
+    /// goes to <paramref name="back"/> instead, so one key flips between two inputs.
+    /// </summary>
+    public async Task SetInputAsync(string? screen, string? input, string? back, string source)
+    {
+        var pick = PickScreens(screen, s => !s.Virtual && s.GdiName is not null).ToList();
+        if (pick.Count == 0) { Log.Warn($"Input: no screen that is on matches '{screen ?? "all"}'."); return; }
+        if (Ddc.ParseInput(input) is not { } code) { Log.Warn($"Input: '{input}' isn't an input."); return; }
+        int? backCode = Ddc.ParseInput(back);
+        await _ddc.WaitAsync();
+        try
+        {
+            var results = await Task.Run(() => pick.Select(s =>
+            {
+                int? cur = Ddc.GetInput(s.GdiName!) ?? _inputs.GetValueOrDefault(s.DevicePath);
+                int target = backCode is { } b && cur == code ? b : code;
+                if (cur == target) return (s, (int?)target, true);
+                bool ok = Ddc.Set(s.GdiName!, Ddc.InputSource, (uint)target);
+                return (s, ok ? target : cur, ok);
+            }).ToList());
+            foreach (var (s, now, ok) in results)
+            {
+                _inputs[s.DevicePath] = now;
+                if (ok) Log.Info($"Input {s.Name}: {(now is { } n ? Ddc.InputName(n) : "?")}, requested by {source}.");
+                else Log.Warn($"Input {s.Name}: the screen didn't answer. DDC/CI must be on in the monitor's menu.");
+            }
+            PublishApiState();
+        }
+        finally { _ddc.Release(); }
+    }
 
     void RefreshScreens()
     {
@@ -319,10 +367,17 @@ public sealed class AppController
         try
         {
             var todo = _screens.Where(s => !s.Virtual && s.GdiName is not null).ToList();
-            var read = await Task.Run(() => todo.Select(s => (s.DevicePath, Ddc.GetBrightnessPercent(s.GdiName!))).ToList());
+            var needCaps = todo.Where(s => !_inputCaps.ContainsKey(s.Key)).ToList();
+            var read = await Task.Run(() => todo.Select(s => (s.DevicePath, Ddc.GetBrightnessPercent(s.GdiName!), Ddc.GetInput(s.GdiName!))).ToList());
+            // The inputs a monitor has: once per monitor, as asking takes about a second.
+            var caps = await Task.Run(() => needCaps.Select(s => (s.Key, Ddc.ParseInputs(Ddc.GetCapabilities(s.GdiName!)))).ToList());
             bool changed = false;
-            foreach (var (path, b) in read)
+            foreach (var (key, list) in caps) { _inputCaps[key] = list; changed = true; }
+            foreach (var (path, b, input) in read)
+            {
                 if (!_brightness.TryGetValue(path, out var old) || old != b) { _brightness[path] = b; changed = true; }
+                if (_inputs.GetValueOrDefault(path) != input) { _inputs[path] = input; changed = true; }
+            }
             if (changed) PublishApiState();
         }
         catch (Exception ex) { Log.Warn("Brightness: " + ex.Message); }
@@ -619,7 +674,8 @@ public sealed class AppController
 
         _bridge = new HomeAssistantBridge(m, () => _config.Profiles, () => new HomeAssistantBridge.Extras(
             _config.SoundFollowsWindow, _config.Workspaces, TvConfigured ? _config.Tv!.Name : null, TvIsOn, _outputs, _apps, _mics,
-            _screens.Where(s => !s.Virtual).Select(s => new HomeAssistantBridge.ScreenExtra(s.Key, s.Name, s.HdrSupported, s.Hdr, _brightness.GetValueOrDefault(s.DevicePath))).ToList()),
+            _screens.Where(s => !s.Virtual).Select(s => new HomeAssistantBridge.ScreenExtra(s.Key, s.Name, s.HdrSupported, s.Hdr, _brightness.GetValueOrDefault(s.DevicePath),
+                _inputs.GetValueOrDefault(s.DevicePath), InputsOf(s))).ToList()),
             () => _config.Mqtt.RemoveAfterDays, () => _config.Mqtt.SoundEntities);
         var ui = Application.Current.Dispatcher;
         // Saved without Update(), which would announce everything to Home Assistant again.
@@ -1003,15 +1059,16 @@ public sealed class AppController
         UpdateStatusChanged?.Invoke();
         try
         {
-            var latest = await Updater.GetLatestAsync();
+            var latest = await Updater.GetLatestAsync(_config.PreReleases);
             if (latest is not null && Updater.IsNewer(latest) && (manual || latest.Tag != _config.SkippedVersion))
             {
                 AvailableUpdate = latest;
-                UpdateStatus = $"Version {latest.Version.ToString(3)} is available.";
+                var label = latest.Tag.TrimStart('v', 'V');
+                UpdateStatus = latest.IsPreRelease ? $"Test version {label} is available." : $"Version {label} is available.";
                 if (!manual && _notifiedVersion != latest.Tag)
                 {
                     _notifiedVersion = latest.Tag;
-                    Notify("Update available", $"DisplayDeck {latest.Version.ToString(3)} is ready. Click to see what's new and install it.");
+                    Notify(latest.IsPreRelease ? "Test version available" : "Update available", $"DisplayDeck {label} is ready. Click to see what's new and install it.");
                 }
             }
             else

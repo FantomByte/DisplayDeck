@@ -60,6 +60,15 @@
             </ui:CardControl.Header>
             <ui:ToggleSwitch x:Name="AutoCheckSwitch" Click="AutoCheck_Click" />
         </ui:CardControl>
+        <ui:CardControl Icon="{ui:SymbolIcon Beaker24}" Margin="0,4,0,0">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Get test versions" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap" Text="Also offers test versions (pre-releases on GitHub) to try new features before they're released. They may have bugs. Turn this off to stay on regular releases; you'll move to the next one when it comes out." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch x:Name="PreReleaseSwitch" Click="PreRelease_Click" />
+        </ui:CardControl>
 
         <TextBlock Style="{StaticResource SectionHeader}" Text="Help" />
         <ui:CardControl Icon="{ui:SymbolIcon Bug24}">

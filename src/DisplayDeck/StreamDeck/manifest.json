@@ -1,6 +1,6 @@
 {
   "Name": "DisplayDeck",
-  "Description": "Switch display profiles, open workspaces, turn the TV on and off, control each sound output and monitor brightness (Stream Deck+ dials), mute the mic and turn HDR on and off from DisplayDeck.",
+  "Description": "Switch display profiles, open workspaces, turn the TV on and off, control each sound output and monitor brightness (Stream Deck+ dials), mute the mic, turn HDR on and off and switch monitor inputs from DisplayDeck.",
   "Author": "FantomByte",
   "URL": "https://github.com/FantomByte/DisplayDeck",
   "Version": "__VERSION__",
@@ -142,6 +142,20 @@
       },
       "States": [
         { "Image": "images/key-brightness", "TitleAlignment": "bottom", "FontSize": 10 }
+      ]
+    },
+    {
+      "UUID": "com.fantombyte.displayprofiles.input",
+      "Name": "Monitor input",
+      "Tooltip": "Switch a monitor to another input over DDC/CI, for example to a console or laptop. Lit while the monitor shows that input.",
+      "Icon": "images/input-action",
+      "PropertyInspectorPath": "pi.html",
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "Controllers": ["Keypad"],
+      "States": [
+        { "Image": "images/key-input-off", "TitleAlignment": "bottom", "FontSize": 10, "Name": "Other input" },
+        { "Image": "images/key-input-on", "TitleAlignment": "bottom", "FontSize": 10, "Name": "This input" }
       ]
     }
   ]

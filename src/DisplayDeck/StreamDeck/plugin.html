@@ -11,7 +11,7 @@
   const ID = "com.fantombyte.displayprofiles.";
   const SWITCH = ID + "switch", RESCUE = ID + "rescue", SOUND = ID + "soundfollow";
   const WORKSPACE = ID + "workspace", TV = ID + "tv", VOLUME = ID + "volume";
-  const MIC = ID + "mic", HDR = ID + "hdr", BRIGHT = ID + "brightness";
+  const MIC = ID + "mic", HDR = ID + "hdr", BRIGHT = ID + "brightness", INPUT = ID + "input";
   let ws = null;
   let state = null;          // the app's state (see LocalApi.cs), or null if the app isn't running
   const keys = {};           // context -> { action, settings, controller }
@@ -144,6 +144,16 @@
       case BRIGHT:
         refreshBrightness(ctx, k);
         return;
+      case INPUT: {
+        const x = inputScreen(s), code = Number(s.input);
+        const on = !!(x && code && x.input === code);
+        setState(ctx, on);
+        if (show) {
+          const name = s.inputName || (x && (x.inputs || []).find(i => i.code === code) || {}).name || "Input";
+          setTitle(ctx, !state ? "App not\nrunning" : !s.input ? "Pick an\ninput" : !x ? "Screen\nnot on" : !(x.inputs || []).length ? "No\nDDC/CI" : wrap(shorten(s.label || name, 18)));
+        }
+        return;
+      }
     }
     // Switch profile
     const active = !!(state && s.profileId && state.active === s.profileId);
@@ -272,6 +282,12 @@
     post("/brightness?screen=" + encodeURIComponent(s.screen || "all") + "&set=" + (cur >= 100 ? level : 100), ctx);
   }
 
+  // The screen an input key switches (one screen; inputs are per monitor).
+  function inputScreen(s) {
+    if (!state || !state.screens) return null;
+    return state.screens.find(x => x.key === s.screen) || null;
+  }
+
   // "LG TV SSCR2 (NVIDIA High Definition Audio)" → "LG TV SSCR2". When several start the same way
   // ("Speakers (3- Klipsch R-40PM)", "Speakers (Steam …)"), use what's in brackets: "Klipsch R-40PM".
   function shortName(o) {
@@ -319,6 +335,12 @@
         post("/hdr?screen=" + encodeURIComponent(s.screen || "all") + "&on=" + (s.mode || "toggle"), ctx);
         return;
       case BRIGHT: toggleBrightness(ctx, s); return;
+      case INPUT: {
+        const x = inputScreen(s);
+        if (!s.input || (state && (!x || !(x.inputs || []).length))) { send({ event: "showAlert", context: ctx }); return; }
+        post("/input?screen=" + encodeURIComponent(s.screen) + "&input=" + s.input + (s.back ? "&back=" + s.back : ""), ctx);
+        return;
+      }
     }
     if (!s.profileId) { send({ event: "showAlert", context: ctx }); return; }
     post("/switch?id=" + encodeURIComponent(s.profileId), ctx);

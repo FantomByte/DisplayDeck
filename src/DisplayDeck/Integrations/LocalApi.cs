@@ -20,6 +20,7 @@ namespace DisplayDeck.Integrations;
 ///   POST /mic-mute?device=&lt;id|key|default&gt;&amp;on=true|false|toggle   mute a microphone
 ///   POST /hdr?screen=&lt;hardware id|all&gt;&amp;on=true|false|toggle   HDR on or off
 ///   POST /brightness?screen=&lt;hardware id|all&gt;&amp;set=50 or &amp;delta=-5   brightness over DDC/CI
+///   POST /input?screen=&lt;hardware id&gt;&amp;input=17|HDMI 1[&amp;back=15]   monitor input over DDC/CI; with back, pressing again goes back
 /// </summary>
 public sealed class LocalApi : IDisposable
 {

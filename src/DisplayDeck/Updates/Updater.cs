@@ -6,7 +6,11 @@ using System.Text.Json;
 
 namespace DisplayDeck.Updates;
 
-public sealed record ReleaseInfo(Version Version, string Tag, string PageUrl, string? ZipUrl, string Notes);
+/// <param name="Pre">The pre-release part of the tag ("beta.1" in v0.9.0-beta.1), or null for a regular release.</param>
+public sealed record ReleaseInfo(Version Version, string Tag, string PageUrl, string? ZipUrl, string Notes, string? Pre = null)
+{
+    public bool IsPreRelease => Pre is not null;
+}
 
 /// <summary>Checks GitHub Releases for a newer version and replaces the portable exe in place.</summary>
 public static class Updater
@@ -17,10 +21,41 @@ public static class Updater
     const string ExeName = "DisplayDeck.exe";
     const string OldExeName = "SmartDisplayProfileSwitcher.exe";   // in releases before the rename
 
-    public static Version Current { get; } = ParseVersion(
-        Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion) ?? new Version(0, 0, 0);
+    static readonly string? InformationalVersion = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
-    public static string CurrentText => $"{Current.Major}.{Current.Minor}.{Current.Build}";
+    public static Version Current { get; } = ParseVersion(InformationalVersion) ?? new Version(0, 0, 0);
+    /// <summary>"beta.1" when this is a test version, else null.</summary>
+    public static string? CurrentPre { get; } = ParsePre(InformationalVersion);
+
+    public static string CurrentText => $"{Current.Major}.{Current.Minor}.{Current.Build}" + (CurrentPre is null ? "" : "-" + CurrentPre);
+
+    /// <summary>The pre-release part of a version or tag: "v0.9.0-beta.1+abc" → "beta.1"; null for a regular release.</summary>
+    public static string? ParsePre(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        s = s.Split('+')[0];
+        int dash = s.IndexOf('-');
+        return dash < 0 || dash == s.Length - 1 ? null : s[(dash + 1)..];
+    }
+
+    /// <summary>
+    /// Compares versions as semantic versioning does: by number, then a pre-release comes before the release
+    /// (0.9.0-beta.1 &lt; 0.9.0-beta.2 &lt; 0.9.0-rc.1 &lt; 0.9.0). Numbers in the pre-release part compare as numbers.
+    /// </summary>
+    public static int Compare(Version a, string? aPre, Version b, string? bPre)
+    {
+        int c = a.CompareTo(b);
+        if (c != 0) return c;
+        if (aPre is null || bPre is null) return aPre is null ? (bPre is null ? 0 : 1) : -1;
+        var x = aPre.Split('.'); var y = bPre.Split('.');
+        for (int i = 0; i < Math.Min(x.Length, y.Length); i++)
+        {
+            bool xn = int.TryParse(x[i], out var xi), yn = int.TryParse(y[i], out var yi);
+            c = xn && yn ? xi.CompareTo(yi) : xn ? -1 : yn ? 1 : string.CompareOrdinal(x[i], y[i]);
+            if (c != 0) return Math.Sign(c);
+        }
+        return x.Length.CompareTo(y.Length);
+    }
 
     static readonly HttpClient Http = CreateClient();
 
@@ -39,27 +74,43 @@ public static class Updater
         return Version.TryParse(s, out var v) ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : null;
     }
 
-    /// <summary>The latest published release, or null if the repository has none yet (or isn't public).</summary>
-    public static async Task<ReleaseInfo?> GetLatestAsync(CancellationToken ct = default)
+    /// <summary>
+    /// The latest published release, or null if the repository has none yet (or isn't public).
+    /// With <paramref name="preReleases"/>, test versions count too, whichever is newest.
+    /// </summary>
+    public static async Task<ReleaseInfo?> GetLatestAsync(bool preReleases = false, CancellationToken ct = default)
     {
-        using var resp = await Http.GetAsync($"https://api.github.com/repos/{Repo}/releases/latest", ct);
+        var path = preReleases ? "releases?per_page=30" : "releases/latest";
+        using var resp = await Http.GetAsync($"https://api.github.com/repos/{Repo}/{path}", ct);
         if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
         resp.EnsureSuccessStatusCode();
-        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-        var r = doc.RootElement;
-        var tag = r.GetProperty("tag_name").GetString() ?? "";
-        var ver = ParseVersion(tag);
-        if (ver is null) return null;
-        string? zip = null;
-        if (r.TryGetProperty("assets", out var assets))
-            foreach (var a in assets.EnumerateArray())
-                if (string.Equals(a.GetProperty("name").GetString(), AssetName, StringComparison.OrdinalIgnoreCase))
-                    zip = a.GetProperty("browser_download_url").GetString();
-        return new ReleaseInfo(ver, tag, r.GetProperty("html_url").GetString() ?? ReleasesPage, zip,
-            r.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "");
+        return PickLatest(await resp.Content.ReadAsStringAsync(ct));
     }
 
-    public static bool IsNewer(ReleaseInfo r) => r.Version > Current;
+    /// <summary>The newest release in a GitHub API answer: one release, or a list of them (drafts are skipped).</summary>
+    public static ReleaseInfo? PickLatest(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var list = doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement.EnumerateArray().ToList() : [doc.RootElement];
+        ReleaseInfo? best = null;
+        foreach (var r in list)
+        {
+            if (r.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True) continue;
+            var tag = r.GetProperty("tag_name").GetString() ?? "";
+            if (ParseVersion(tag) is not { } ver) continue;
+            string? zip = null;
+            if (r.TryGetProperty("assets", out var assets))
+                foreach (var a in assets.EnumerateArray())
+                    if (string.Equals(a.GetProperty("name").GetString(), AssetName, StringComparison.OrdinalIgnoreCase))
+                        zip = a.GetProperty("browser_download_url").GetString();
+            var info = new ReleaseInfo(ver, tag, r.TryGetProperty("html_url", out var h) ? h.GetString() ?? ReleasesPage : ReleasesPage, zip,
+                r.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "", ParsePre(tag));
+            if (best is null || Compare(info.Version, info.Pre, best.Version, best.Pre) > 0) best = info;
+        }
+        return best;
+    }
+
+    public static bool IsNewer(ReleaseInfo r) => Compare(r.Version, r.Pre, Current, CurrentPre) > 0;
 
     /// <summary>
     /// Downloads the release, swaps the exe (a running exe can be renamed, not overwritten) and starts the new one,

@@ -19,6 +19,7 @@ namespace DisplayDeck.Mqtt;
 ///   switch.&lt;node&gt;_displays_mic_mute        and switch.&lt;node&gt;_displays_mic_mute_&lt;key&gt; (default microphone, and each one)
 ///   switch.&lt;node&gt;_displays_hdr_all         and switch.&lt;node&gt;_displays_hdr_&lt;screen&gt; (each screen that supports HDR)
 ///   number.&lt;node&gt;_displays_brightness_all  and number.&lt;node&gt;_displays_brightness_&lt;screen&gt; (each screen with DDC/CI)
+///   select.&lt;node&gt;_displays_input_&lt;screen&gt;  (input source of each screen with DDC/CI)
 /// Entities for devices that come and go stay, shown as unavailable while gone, and are removed once the device
 /// hasn't been connected for MqttSettings.RemoveAfterDays (or right away from Settings).
 /// Topic and unique-ID layout is compatible with the original Python bridge, so existing entities carry over.
@@ -26,7 +27,7 @@ namespace DisplayDeck.Mqtt;
 public sealed class HomeAssistantBridge : IAsyncDisposable
 {
     /// <summary>A screen that is on, for HDR and brightness. Key is the hardware ID.</summary>
-    public sealed record ScreenExtra(string Key, string Name, bool HdrSupported, bool Hdr, int? Brightness);
+    public sealed record ScreenExtra(string Key, string Name, bool HdrSupported, bool Hdr, int? Brightness, int? Input = null, IReadOnlyList<int>? Inputs = null);
 
     /// <summary>What the extra entities show, read whenever they're published.</summary>
     public sealed record Extras(bool SoundFollows, IReadOnlyList<Workspace> Workspaces, string? TvName, bool? TvOn, IReadOnlyList<Audio.OutputState> Outputs,
@@ -55,6 +56,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     readonly Dictionary<string, string> _knownHdr = new();       // screen slug → name, for screens that support HDR
     readonly Dictionary<string, string> _knownBright = new();    // screen slug → name, for screens that answer over DDC/CI
     readonly Dictionary<string, string> _screenKeys = new();     // screen slug → hardware ID
+    readonly Dictionary<string, (string Name, string Options)> _knownInputs = new();   // screen slug → name and its inputs ("15,17,18"), for screens with DDC/CI
     bool _announcing;
 
     // Cleaning up entities of devices that are gone. Discovery configs are retained by the broker, so reading
@@ -230,6 +232,8 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
                     args["device"] = parts.Length > 1 ? parts[1] : "default"; args["on"] = payload; CommandRequested?.Invoke("mic-mute", args); break;
                 case "hdr":
                     args["screen"] = parts.Length > 1 ? _screenKeys.GetValueOrDefault(parts[1], parts[1]) : "all"; args["on"] = payload; CommandRequested?.Invoke("hdr", args); break;
+                case "input" when parts.Length > 1:
+                    args["screen"] = _screenKeys.GetValueOrDefault(parts[1], parts[1]); args["input"] = payload; CommandRequested?.Invoke("input", args); break;
                 case "brightness":
                     if (Percent(payload) is { } bp) { args["screen"] = parts.Length > 1 ? _screenKeys.GetValueOrDefault(parts[1], parts[1]) : "all"; args["set"] = bp.ToString(); CommandRequested?.Invoke("brightness", args); }
                     break;
@@ -272,47 +276,10 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             var today = DateTime.Now.Date;
             var announced = _announcedConfigs;
             if (announced.Count == 0) return 0;   // not announced yet: can't tell what's current
-            var remove = new List<(string Id, string? Avail)>();
-            var offline = new HashSet<string>();
-            bool changed = false;
+            CleanupPlan plan;
             lock (_lastSeen)
-            {
-                bool sound = _soundEntities();
-                foreach (var (id, retainedAvail) in _retained.ToArray())
-                {
-                    var avail = retainedAvail ?? _availOf.GetValueOrDefault(id);
-                    if (!sound && IsSoundEntity(id[(id.IndexOf('/') + 1)..]) && !announced.Contains(id))
-                    {
-                        remove.Add((id, avail ?? id));   // sound entities are turned off
-                        continue;
-                    }
-                    if (avail is null)
-                    {
-                        // Not a device entity: remove it if it wasn't announced (a profile, workspace or TV deleted while the app was closed, or an old leftover).
-                        if (!announced.Contains(id)) remove.Add((id, null));
-                        continue;
-                    }
-                    if (_onlineAvail.Contains(avail)) continue;
-                    if (!all)
-                    {
-                        if (!_lastSeen.TryGetValue(id, out var seen))
-                        {
-                            // First time we know of it: start counting.
-                            _lastSeen[id] = Today; changed = true;
-                            if (!announced.Contains(id)) offline.Add(avail);
-                            continue;
-                        }
-                        if (days <= 0 || !DateTime.TryParseExact(seen, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
-                            || (today - d).TotalDays < days)
-                        {
-                            // Keep it, but make sure it doesn't look connected (its last state may be from before a restart).
-                            if (!announced.Contains(id)) offline.Add(avail);
-                            continue;
-                        }
-                    }
-                    remove.Add((id, avail));
-                }
-            }
+                plan = PlanCleanup(_retained.ToArray(), _availOf, announced, _onlineAvail, _lastSeen, days, all, _soundEntities(), today);
+            var (remove, offline, changed) = plan;
             foreach (var topic in offline) await PublishAsync(topic, "offline", ct);
             foreach (var (id, _) in remove) await RemoveEntityAsync(id, ct);
             lock (_lastSeen) foreach (var (id, _) in remove) changed |= _lastSeen.Remove(id);
@@ -322,6 +289,56 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             return removed.Count;
         }
         finally { _cleanup.Release(); }
+    }
+
+    /// <summary>What a cleanup does: entities to remove (with their device's availability topic), availability topics to mark offline, and whether <c>lastSeen</c> changed.</summary>
+    internal sealed record CleanupPlan(List<(string Id, string? Avail)> Remove, HashSet<string> Offline, bool LastSeenChanged);
+
+    /// <summary>
+    /// Decides what to clean up. <paramref name="retained"/>: every entity the broker has from this PC ("component/obj" → its
+    /// device availability topic, or null). <paramref name="lastSeen"/> gets today's date for devices seen for the first time.
+    /// </summary>
+    internal static CleanupPlan PlanCleanup(IEnumerable<KeyValuePair<string, string?>> retained, IReadOnlyDictionary<string, string> availOf,
+        IReadOnlySet<string> announced, IReadOnlySet<string> online, Dictionary<string, string> lastSeen, int days, bool all, bool sound, DateTime today)
+    {
+        var remove = new List<(string Id, string? Avail)>();
+        var offline = new HashSet<string>();
+        bool changed = false;
+        foreach (var (id, retainedAvail) in retained)
+        {
+            var avail = retainedAvail ?? availOf.GetValueOrDefault(id);
+            if (!sound && IsSoundEntity(id[(id.IndexOf('/') + 1)..]) && !announced.Contains(id))
+            {
+                remove.Add((id, avail ?? id));   // sound entities are turned off
+                continue;
+            }
+            if (avail is null)
+            {
+                // Not a device entity: remove it if it wasn't announced (a profile, workspace or TV deleted while the app was closed, or an old leftover).
+                if (!announced.Contains(id)) remove.Add((id, null));
+                continue;
+            }
+            if (online.Contains(avail)) continue;
+            if (!all)
+            {
+                if (!lastSeen.TryGetValue(id, out var seen))
+                {
+                    // First time we know of it: start counting.
+                    lastSeen[id] = today.ToString("yyyy-MM-dd"); changed = true;
+                    if (!announced.Contains(id)) offline.Add(avail);
+                    continue;
+                }
+                if (days <= 0 || !DateTime.TryParseExact(seen, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
+                    || (today.Date - d).TotalDays < days)
+                {
+                    // Keep it, but make sure it doesn't look connected (its last state may be from before a restart).
+                    if (!announced.Contains(id)) offline.Add(avail);
+                    continue;
+                }
+            }
+            remove.Add((id, avail));
+        }
+        return new(remove, offline, changed);
     }
 
     async Task RemoveEntityAsync(string id, CancellationToken ct)
@@ -339,6 +356,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             else if (Rest("mic_mute_") is { } mic) _knownMics.Remove(mic);
             else if (Rest("hdr_") is { } hdr) _knownHdr.Remove(hdr);
             else if (Rest("brightness_") is { } br) _knownBright.Remove(br);
+            else if (Rest("input_") is { } inp) _knownInputs.Remove(inp);
             else if ((Rest("volume_") ?? Rest("mute_")) is { } output) _knownOutputs.Remove(output);
         }
     }
@@ -488,6 +506,13 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
                 ["command_topic"] = $"{CmdTopic}/brightness/{slug}", ["state_topic"] = $"{Base}/brightness/{slug}",
                 ["min"] = 0, ["max"] = 100, ["step"] = 1, ["unit_of_measurement"] = "%", ["mode"] = "slider",
             }, $"{Base}/brightness/{slug}/available");
+        foreach (var (slug, (name, options)) in _knownInputs.ToArray())
+            await Entity("select", "input_" + slug, new()
+            {
+                ["name"] = "Input " + name, ["icon"] = "mdi:video-input-hdmi",
+                ["options"] = options.Split(',').Select(o => Display.Ddc.InputName(int.Parse(o))).ToArray(),
+                ["command_topic"] = $"{CmdTopic}/input/{slug}", ["state_topic"] = $"{Base}/input/{slug}",
+            }, $"{Base}/input/{slug}/available");
         // Workspaces that were deleted (or the TV removed) while we were running.
         foreach (var gone in _announcedExtras.Except(now).ToList())
         {
@@ -522,7 +547,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     bool RememberLocked(Extras x)
     {
         bool added = false;
-        void Add<T>(Dictionary<string, T> d, string key, T value) { if (!d.ContainsKey(key)) added = true; d[key] = value; }
+        void Add<T>(Dictionary<string, T> d, string key, T value) { if (!d.TryGetValue(key, out var old) || !Equals(old, value)) added = true; d[key] = value; }
         foreach (var a in x.Apps)
             if (Slug(a.Key[(a.Key.IndexOf(':') + 1)..]) is { Length: > 0 } s && !ShellApps.Contains(s)) Add(_knownApps, s, (a.Key, a.Name));
         foreach (var m in x.Mics) Add(_knownMics, m.Key, m.Name);
@@ -532,6 +557,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             _screenKeys[slug] = s.Key;
             if (s.HdrSupported) Add(_knownHdr, slug, s.Name);
             if (s.Brightness is not null) Add(_knownBright, slug, s.Name);
+            if (s.Inputs is { Count: > 0 } inputs) Add(_knownInputs, slug, (s.Name, string.Join(",", inputs)));
         }
         return added;
     }
@@ -591,6 +617,12 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             var s = lit.FirstOrDefault(s => Slug(s.Key) == slug);
             states[$"{Base}/brightness/{slug}/available"] = On(s is not null);
             if (s is not null) states[$"{Base}/brightness/{slug}"] = s.Brightness!.Value.ToString();
+        }
+        foreach (var slug in _knownInputs.Keys.ToArray())
+        {
+            var s = x.Screens.FirstOrDefault(s => Slug(s.Key) == slug && s.Inputs is { Count: > 0 });
+            states[$"{Base}/input/{slug}/available"] = On(s is not null);
+            if (s?.Input is { } cur) states[$"{Base}/input/{slug}"] = Display.Ddc.InputName(cur);
         }
         MarkSeen(states);
         try

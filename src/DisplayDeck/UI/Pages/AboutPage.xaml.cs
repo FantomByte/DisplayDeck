@@ -21,6 +21,7 @@ public partial class AboutPage : Page
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(Show); return; }
         AutoCheckSwitch.IsChecked = App.Config.CheckForUpdates;
+        PreReleaseSwitch.IsChecked = App.Config.PreReleases;
         UpdateStatus.Text = string.IsNullOrEmpty(App.UpdateStatus) ? "Look for a newer version on GitHub." : App.UpdateStatus;
         CheckButton.IsEnabled = !App.CheckingForUpdates;
         var u = App.AvailableUpdate;
@@ -43,6 +44,12 @@ public partial class AboutPage : Page
     void Notes_Click(object sender, RoutedEventArgs e) => Open(App.AvailableUpdate?.PageUrl ?? Updater.ReleasesPage);
     void Skip_Click(object sender, RoutedEventArgs e) => App.SkipUpdate();
     void AutoCheck_Click(object sender, RoutedEventArgs e) => App.Update(c => c.CheckForUpdates = AutoCheckSwitch.IsChecked == true);
+
+    async void PreRelease_Click(object sender, RoutedEventArgs e)
+    {
+        App.Update(c => c.PreReleases = PreReleaseSwitch.IsChecked == true);
+        await App.CheckForUpdatesAsync(manual: true);   // show at once what this channel offers
+    }
 
     void Repo_Click(object sender, RoutedEventArgs e) => Open("https://github.com/FantomByte/DisplayDeck");
     void Issue_Click(object sender, RoutedEventArgs e) => Open("https://github.com/FantomByte/DisplayDeck/issues/new");

@@ -122,6 +122,8 @@ public sealed class AppConfig
     public int ConfirmSeconds { get; set; } = 15;
     public bool CheckForUpdates { get; set; } = true;
     public string? SkippedVersion { get; set; }
+    /// <summary>Also update to test versions (GitHub pre-releases such as v0.9.0-beta.1).</summary>
+    public bool PreReleases { get; set; }
     /// <summary>Put windows back where they were when switching back to a profile.</summary>
     public bool RestoreWindows { get; set; } = true;
     /// <summary>Profile to switch to when no screen is on (e.g. the virtual display); null does nothing.</summary>

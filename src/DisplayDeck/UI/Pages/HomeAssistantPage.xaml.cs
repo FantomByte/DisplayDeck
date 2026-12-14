@@ -34,7 +34,7 @@ public partial class HomeAssistantPage : Page
                                  $"Each profile also gets a button, such as button.{node}_displays_<profile name>.\n" +
                                  "Matching the Stream Deck keys, there's also a Rescue button, a Sound follows the window switch, a button for each workspace, " +
                                  "a power switch for your TV (once it's set up), volume sliders and mute switches for each sound output and app, " +
-                                 "microphone mute, and HDR and brightness for each screen.";
+                                 "microphone mute, and HDR, brightness and input for each screen.";
         DeviceDescription.TextWrapping = TextWrapping.Wrap;
 
         SoundSwitch.IsChecked = m.SoundEntities;

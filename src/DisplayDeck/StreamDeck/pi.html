@@ -30,6 +30,14 @@
     <label for="screen">Screen</label>
     <select id="screen"><option value="all">Loading…</option></select>
   </div>
+  <div class="row hidden" id="inputRow">
+    <label for="input">Switch to</label>
+    <select id="input"><option value="">Loading…</option></select>
+  </div>
+  <div class="row hidden" id="backRow">
+    <label for="back">Press again</label>
+    <select id="back"><option value="">Does nothing</option></select>
+  </div>
   <div class="row hidden" id="modeRow">
     <label for="mode">Pressing</label>
     <select id="mode">
@@ -82,12 +90,14 @@
     volume: "On a Stream Deck+ dial: turn to change the volume, push or tap the screen to mute. On a key: press to mute. Each dial controls its own sound output or app, so you can set, say, speakers, headphones and a game side by side. Apps appear while they're playing sound.",
     mic: "The key shows a struck-out microphone while it is muted, however it was muted. The default microphone follows Windows' choice.",
     hdr: "The key lights up while HDR is on. With All screens, pressing turns HDR on for every screen that supports it, or off when it is already on everywhere.",
+    input: "Switches the monitor to another input over DDC/CI, like the monitor's own buttons; it must be on in the monitor's menu. The key lights up while the monitor shows that input. To switch back from the key, the monitor has to stay connected to this PC while it shows the other input; most do over HDMI, some turn the PC's input off over DisplayPort.",
     brightness: "On a Stream Deck+ dial: turn to change the brightness, push or tap the screen to switch between full and your level. On a key: press for the same. Uses DDC/CI like the monitor's own buttons: it must be on in the monitor's menu. TVs usually don't support it.",
   };
   const labels = {
     switch: "Show the profile name on the key", rescue: "Show Rescue on the key", soundfollow: "Show on or off on the key",
     workspace: "Show the workspace name on the key", tv: "Show the TV's name and state on the key", volume: "Show the name and volume on the key",
     mic: "Show the microphone and its state on the key", hdr: "Show the screen and HDR state on the key", brightness: "Show the screen and brightness on the key",
+    input: "Show the input on the key",
   };
   const modes = {
     tv: [["toggle", "Turns the TV on or off"], ["on", "Turns the TV on"], ["off", "Turns the TV off"]],
@@ -108,9 +118,11 @@
     if (modes[k]) { $("mode").innerHTML = ""; for (const [v, t] of modes[k]) $("mode").add(new Option(t, v)); }
     $("deviceRow").classList.toggle("hidden", k !== "volume");
     $("stepRow").classList.toggle("hidden", k !== "volume" && k !== "brightness");
-    $("labelRow").classList.toggle("hidden", !["volume", "mic", "hdr", "brightness"].includes(k));
+    $("labelRow").classList.toggle("hidden", !["volume", "mic", "hdr", "brightness", "input"].includes(k));
     $("micRow").classList.toggle("hidden", k !== "mic");
-    $("screenRow").classList.toggle("hidden", k !== "hdr" && k !== "brightness");
+    $("screenRow").classList.toggle("hidden", k !== "hdr" && k !== "brightness" && k !== "input");
+    $("inputRow").classList.toggle("hidden", k !== "input");
+    $("backRow").classList.toggle("hidden", k !== "input");
     $("levelRow").classList.toggle("hidden", k !== "brightness");
     $("showName").checked = settings.showName !== false;
     $("nameLabel").textContent = labels[k] || labels.switch;
@@ -119,7 +131,7 @@
     $("step").value = String(settings.step || (k === "brightness" ? 5 : 2));
     $("level").value = String(settings.level || 40);
     $("label").value = settings.label || "";
-    $("label").placeholder = k === "volume" ? "The device's name" : k === "mic" ? "The microphone's name" : "The screen's name";
+    $("label").placeholder = k === "volume" ? "The device's name" : k === "mic" ? "The microphone's name" : k === "input" ? "The input's name" : "The screen's name";
 
     ws = new WebSocket("ws://127.0.0.1:" + port);
     ws.onopen = () => {
@@ -135,7 +147,7 @@
 
   function fill(d) {
     if (!d.running) {
-      for (const id of ["profile", "workspace", "device", "mic", "screen"]) { $(id).innerHTML = ""; $(id).add(new Option("Start the app first", "")); }
+      for (const id of ["profile", "workspace", "device", "mic", "screen", "input"]) { $(id).innerHTML = ""; $(id).add(new Option("Start the app first", "")); }
       $("note").innerHTML = '<span class="warn">DisplayDeck isn\'t running, or the plugin was installed for another copy. Start the app, or reinstall the plugin from its Stream Deck page.</span>';
       return;
     }
@@ -180,19 +192,42 @@
     msel.value = settings.device || "default";
     msel._mics = d.mics || [];
 
-    // HDR keys list screens that support HDR; brightness lists every screen except virtual ones.
+    // HDR keys list screens that support HDR; brightness lists every screen except virtual ones; input keys pick one monitor.
     const ssel = $("screen");
-    const usable = (d.screens || []).filter(s => kind() === "hdr" ? s.hdrSupported : !s.isVirtual);
+    const k = kind();
+    const usable = (d.screens || []).filter(s => k === "hdr" ? s.hdrSupported : !s.isVirtual);
     ssel.innerHTML = "";
-    ssel.add(new Option(kind() === "hdr" ? "All screens with HDR" : "All screens", "all"));
-    for (const s of usable) ssel.add(new Option(s.name + (kind() === "brightness" && s.brightness == null ? " (no DDC/CI)" : ""), s.key));
+    if (k === "input") { if (!settings.screen) ssel.add(new Option("Choose a monitor…", "")); }
+    else ssel.add(new Option(k === "hdr" ? "All screens with HDR" : "All screens", "all"));
+    for (const s of usable) ssel.add(new Option(s.name + ((k === "brightness" && s.brightness == null) || (k === "input" && !(s.inputs || []).length) ? " (no DDC/CI)" : ""), s.key));
     if (settings.screen && settings.screen !== "all" && !usable.some(s => s.key === settings.screen))
       ssel.add(new Option((settings.screenName || "Saved screen") + " (off)", settings.screen));
-    ssel.value = settings.screen || "all";
+    ssel.value = settings.screen || (k === "input" ? "" : "all");
     ssel._screens = usable;
+    fillInputs();
 
     if (kind() === "tv" && !d.tv) $("note").innerHTML = '<span class="warn">No TV is set up. Set it up in the app (Settings › TV).</span>';
     if (kind() === "hdr" && !usable.length) $("note").innerHTML = '<span class="warn">None of the screens that are on supports HDR right now.</span>';
+  }
+
+  // The inputs of the chosen monitor: the ones it lists over DDC/CI, or the common ones.
+  function fillInputs() {
+    if (kind() !== "input") return;
+    const s = ($("screen")._screens || []).find(s => s.key === settings.screen);
+    const list = s ? s.inputs || [] : [];
+    const isel = $("input"), bsel = $("back");
+    isel.innerHTML = ""; bsel.innerHTML = "";
+    isel.add(new Option(!s ? "Choose a monitor first" : list.length ? "Choose an input…" : "This monitor doesn't answer over DDC/CI", ""));
+    bsel.add(new Option("Does nothing", ""));
+    for (const i of list) {
+      isel.add(new Option(i.name + (s.input === i.code ? " (now)" : ""), String(i.code)));
+      bsel.add(new Option("Goes back to " + i.name, String(i.code)));
+    }
+    for (const [sel, v, n] of [[isel, settings.input, settings.inputName], [bsel, settings.back, settings.backName]])
+      if (v && !list.some(i => String(i.code) === String(v))) sel.add(new Option(sel === bsel ? "Goes back to " + (n || "saved input") : n || "Saved input", String(v)));
+    isel.value = settings.input ? String(settings.input) : "";
+    bsel.value = settings.back ? String(settings.back) : "";
+    isel._inputs = list;
   }
 
   function save() { ws.send(JSON.stringify({ event: "setSettings", context: uuid, payload: settings })); }
@@ -218,6 +253,19 @@
     settings.screen = e.target.value;
     const s = (e.target._screens || []).find(s => s.key === e.target.value);
     settings.screenName = s ? s.name : undefined;
+    save();
+    fillInputs();
+  });
+  $("input").addEventListener("change", e => {
+    settings.input = e.target.value ? Number(e.target.value) : undefined;
+    const i = (e.target._inputs || []).find(i => String(i.code) === e.target.value);
+    settings.inputName = i ? i.name : undefined;
+    save();
+  });
+  $("back").addEventListener("change", e => {
+    settings.back = e.target.value ? Number(e.target.value) : undefined;
+    const i = ($("input")._inputs || []).find(i => String(i.code) === e.target.value);
+    settings.backName = i ? i.name : undefined;
     save();
   });
   $("level").addEventListener("change", e => { settings.level = Number(e.target.value); save(); });
