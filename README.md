@@ -13,6 +13,7 @@ A portable Windows tray app that switches your whole setup with one press: which
 | | |
 |---|---|
 | 🖥️ **Display profiles** | Save any arrangement of screens (all monitors, just the TV, a virtual display for headless streaming) and switch in one step. Resolution, refresh rate, position, main display, HDR, scaling, brightness and input per screen. |
+| 🪟 **Virtual display** | One-click install of the open-source [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) for a screen with no monitor attached, for streaming or headless use. Set its resolutions in DisplayDeck, and a profile adds any size it needs, such as your phone's. |
 | 🔊 **Sound with the screens** | Each profile can set the sound output, its volume and the microphone. *Sound follows the window* sends a program's sound to the speakers of the screen it's on. |
 | 📺 **TV on and off** | Turns the TV on before switching to a profile that uses it (Wake-on-LAN) and off, or just its screen, when switching to one that doesn't, and picks its input (LG webOS). |
 | 🗂️ **Workspaces** | Named sets of programs, each started if needed and put on its screen: maximized, half, third or exactly where you saved it. Open one with a hotkey, a key, or with a profile. |
@@ -36,7 +37,7 @@ The interface follows Windows 11's Fluent design: a Mica settings window, a tray
 ## Requirements
 
 - Windows 10 or 11, x64
-- For headless mode: a virtual display driver, such as [Virtual Display Driver (MttVDD)](https://github.com/VirtualDrivers/Virtual-Display-Driver). It needs a one-time admin install; after that it behaves like any other monitor in a profile.
+- For headless mode: a virtual display driver. **Settings › Virtual display** installs [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) for you (see [Virtual display](#virtual-display)).
 - For Home Assistant: an MQTT broker, e.g. the Mosquitto broker app, with the MQTT integration set up.
 
 ## Getting started
@@ -67,6 +68,7 @@ Expand a profile on the **Profiles** page to change, without making a new profil
   - **HDR** on or off.
   - **Scale**: the size of text and apps, as in Windows display settings (for example 300% on the TV from the couch and 100% at the desk).
   - **Brightness** and **Input** over DDC/CI, the same channel the monitor's own buttons use. *Input* switches the monitor to another source, such as a console or a work laptop. DDC/CI must be turned on in the monitor's menu; most TVs don't support it.
+  - **Resolution** and **Refresh** for a virtual screen: any size, including ones the driver doesn't offer yet. See [Virtual display](#virtual-display).
 - **Sound output**: the playback device to switch to, for example the TV's HDMI audio for *TV only* and your speakers for the desk.
 - **Volume**: the volume of that output after switching, for example lower for TV speakers.
 - **Microphone**: the default recording device, for example your headset at the desk.
@@ -87,6 +89,16 @@ A workspace is a set of programs, each started if it isn't running and put on a 
 <p align="center">
   <img src="docs/screenshots/workspaces.png" width="640" alt="A workspace with Chrome and VS Code side by side on the ultrawide, Spotify and Discord on the side monitors">
 </p>
+
+## Virtual display
+
+A virtual display is a screen that exists only inside Windows. Stream it to a phone, tablet or TV at that device's resolution, or keep a desktop running with every monitor off.
+
+**Settings › Virtual display › Install** sets up [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) by MikeTheTech and contributors (MIT license, signed through SignPath Foundation). DisplayDeck doesn't include the driver: it downloads the signed driver-only package from that project's GitHub releases, checks it against the SHA-256 checksum GitHub publishes, and installs it after Windows asks for permission. If the driver is already installed, the page shows its version and offers **Update** when there's a newer one. **Remove** takes it out again.
+
+- **Screens**: choose how many virtual screens Windows sees, their resolutions and refresh rates, then click **Apply**. The virtual screens flicker off for a moment while the driver restarts.
+- **In a profile**: turn the virtual screen on in Windows display settings and save the layout as a profile, like any other screen. Its **Resolution** and **Refresh** can then be changed in the profile, to any size. When you switch, DisplayDeck adds that resolution to the driver first if it's missing.
+- Streaming hosts such as Apollo make their own virtual screen while you stream. That one is separate, and DisplayDeck leaves it alone.
 
 ## TV
 

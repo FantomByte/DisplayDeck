@@ -110,7 +110,21 @@ public static class DisplayManager
     static void Apply(Profile profile)
     {
         if (profile.Layout.Count == 0) throw new InvalidOperationException($"Profile '{profile.Name}' has no monitors.");
+
+        // Virtual screens only offer the resolutions in the driver's settings: add the profile's ones if needed.
+        var virtualScreens = profile.Layout.Where(e => VirtualDisplay.IsVirtual(e.HardwareId)).Select(e => (e.Width, e.Height, e.RefreshHz)).ToList();
+        bool reloaded = false;
+        try { reloaded = VirtualDisplay.EnsureModes(virtualScreens); }
+        catch (Exception ex) { Log.Warn("Virtual display: " + ex.Message); }
+        if (reloaded) Thread.Sleep(2000);   // the screens drop away first, then return
+
         var monitors = GetMonitors();
+        // After a driver restart the virtual screens take a few seconds to come back.
+        for (int i = 0; reloaded && i < 20 && profile.Layout.Any(e => Resolve(e, monitors) is null); i++)
+        {
+            Thread.Sleep(500);
+            monitors = GetMonitors();
+        }
         var resolved = profile.Layout.Select(e => (entry: e, mon: Resolve(e, monitors))).ToList();
         var missing = resolved.Where(r => r.mon is null).Select(r => r.entry.Label).ToList();
         if (missing.Count > 0) throw new InvalidOperationException("Not connected: " + string.Join(", ", missing));

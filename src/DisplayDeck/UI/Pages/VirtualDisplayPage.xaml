@@ -1,0 +1,28 @@
+<Page
+    x:Class="DisplayDeck.UI.Pages.VirtualDisplayPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="Virtual display">
+    <StackPanel Style="{StaticResource PageRoot}">
+        <TextBlock Style="{StaticResource PageHeader}" Text="Virtual display" />
+        <TextBlock Style="{StaticResource CardDescription}" FontSize="14" TextWrapping="Wrap" Margin="1,0,0,4"
+                   Text="A screen that exists only inside Windows, with no monitor attached. Use it to stream a desktop or games to another device at that device's resolution, or to keep a desktop running with every monitor off. Once it's installed, add it to a profile like any other screen." />
+
+        <ui:InfoBar x:Name="MessageBar" IsClosable="True" Margin="0,8,0,0" />
+
+        <StackPanel x:Name="Details" />
+
+        <TextBlock Style="{StaticResource SectionHeader}" Text="About the driver" />
+        <ui:CardControl Icon="{ui:SymbolIcon Info24}">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Virtual Display Driver, by MikeTheTech and contributors" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap"
+                               Text="A free, open-source driver (MIT license), signed through SignPath Foundation. DisplayDeck doesn't include it: Install downloads the signed driver from the project's own GitHub releases and checks it against the checksum GitHub publishes. Streaming apps such as Apollo make their own virtual screen while you stream; that one is separate and keeps working." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:Button x:Name="ProjectButton" Content="Project page" Icon="{ui:SymbolIcon Open24}" Margin="16,0,0,0" Click="Project_Click" />
+        </ui:CardControl>
+    </StackPanel>
+</Page>

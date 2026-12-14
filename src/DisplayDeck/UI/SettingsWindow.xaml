@@ -34,6 +34,7 @@
             <ui:NavigationView.MenuItems>
                 <ui:NavigationViewItem Content="Profiles" Icon="{ui:SymbolIcon Desktop24}" TargetPageType="{x:Type pages:ProfilesPage}" />
                 <ui:NavigationViewItem Content="Workspaces" Icon="{ui:SymbolIcon Apps24}" TargetPageType="{x:Type pages:WorkspacesPage}" />
+                <ui:NavigationViewItem Content="Virtual display" Icon="{ui:SymbolIcon DesktopMac24}" TargetPageType="{x:Type pages:VirtualDisplayPage}" />
                 <ui:NavigationViewItem Content="TV" Icon="{ui:SymbolIcon Tv24}" TargetPageType="{x:Type pages:TvPage}" />
                 <ui:NavigationViewItem Content="Home Assistant" Icon="{ui:SymbolIcon Home24}" TargetPageType="{x:Type pages:HomeAssistantPage}" />
                 <ui:NavigationViewItem Content="Stream Deck" Icon="{ui:SymbolIcon Grid24}" TargetPageType="{x:Type pages:StreamDeckPage}" />

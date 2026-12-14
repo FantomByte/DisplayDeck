@@ -34,6 +34,9 @@ internal static class Program
         var first = args.FirstOrDefault()?.Trim() ?? "--tray";
         if (first.Equals("--profile", StringComparison.OrdinalIgnoreCase)) first = args.ElementAtOrDefault(1) ?? "--tray";
 
+        // Started by the app itself, with administrator rights, to install or remove the virtual display driver.
+        if (first.Equals("--vdd", StringComparison.OrdinalIgnoreCase)) return VirtualDisplayInstaller.Run(args[1..]);
+
         if (first is "--list" or "--status" or "--audio" or "--help" or "-h" or "/?")
         {
             AttachConsole(-1);

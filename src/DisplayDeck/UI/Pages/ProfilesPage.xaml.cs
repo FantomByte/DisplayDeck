@@ -143,6 +143,37 @@ public partial class ProfilesPage : Page
             grid.RowDefinitions.Add(new RowDefinition());
             var settings = new WrapPanel();
             var live = DisplayManager.Resolve(l, _monitors);
+            bool isVirtual = VirtualDisplay.IsVirtual(l.HardwareId);
+
+            if (isVirtual)
+            {
+                // Any size works on a virtual screen: the driver is told about it when switching.
+                var sizes = new List<(int w, int h)> { (1280, 720), (1920, 1080), (2560, 1440), (2560, 1600), (3440, 1440), (3840, 2160) };
+                foreach (var r in VirtualDisplay.ReadSettings()?.Resolutions ?? []) if (!sizes.Contains((r.Width, r.Height))) sizes.Add((r.Width, r.Height));
+                if (l.Width > 0 && !sizes.Contains((l.Width, l.Height))) sizes.Add((l.Width, l.Height));
+                sizes = sizes.OrderBy(s => s.w * s.h).ToList();
+                var sizeNames = sizes.Select(s => $"{s.w} × {s.h}").Append("Other…").ToList();
+                var size = Combo(sizeNames, sizes.IndexOf((l.Width, l.Height)), async i =>
+                {
+                    (int w, int h) pick;
+                    if (i < sizes.Count) pick = sizes[i];
+                    else
+                    {
+                        var text = await Dialogs.AskTextAsync("Virtual screen resolution", "Width and height, for example 2400 x 1080 for a phone.", l.Width > 0 ? $"{l.Width} x {l.Height}" : "", "Use");
+                        var m = text is null ? null : System.Text.RegularExpressions.Regex.Match(text, @"^\s*(\d{3,5})\s*[x×*, ]\s*(\d{3,5})\s*$");
+                        if (m is null || !m.Success) { Rebuild(); return; }
+                        pick = (Math.Clamp(int.Parse(m.Groups[1].Value), 640, 7680), Math.Clamp(int.Parse(m.Groups[2].Value), 480, 4320));
+                    }
+                    App.Update(c => { var e = Entry(c, p.Id, l); if (e is not null) { e.Width = pick.w; e.Height = pick.h; } });
+                });
+                settings.Children.Add(Labeled("Resolution", size, "Size of the virtual screen. Pick the resolution of the device you stream to."));
+
+                var rates = new List<int> { 30, 60, 90, 120, 144, 165, 240 };
+                if (l.RefreshHz > 0 && !rates.Contains(l.RefreshHz)) { rates.Add(l.RefreshHz); rates.Sort(); }
+                var rate = Combo(rates.Select(r => $"{r} Hz"), rates.IndexOf(l.RefreshHz), i =>
+                    App.Update(c => { var e = Entry(c, p.Id, l); if (e is not null) e.RefreshHz = rates[i]; }));
+                settings.Children.Add(Labeled("Refresh", rate, "Refresh rate of the virtual screen."));
+            }
 
             var hdr = Combo(new[] { "Leave as is", "On", "Off" }, l.Hdr switch { true => 1, false => 2, _ => 0 }, i =>
                 App.Update(c => { var e = Entry(c, p.Id, l); if (e is not null) e.Hdr = i switch { 1 => true, 2 => false, _ => null }; }));
@@ -162,14 +193,14 @@ public partial class ProfilesPage : Page
             if (l.Brightness is { } lb && !levels.Contains(lb)) levels.Add(lb);
             var bright = Combo(levels.Select(b => b is null ? "Leave as is" : $"{b}%"), levels.IndexOf(l.Brightness), i =>
                 App.Update(c => { var e = Entry(c, p.Id, l); if (e is not null) e.Brightness = levels[i]; }));
-            settings.Children.Add(Labeled("Brightness", bright, "Set over DDC/CI, like the monitor's own buttons. DDC/CI must be on in the monitor's menu. TVs usually don't support it."));
+            if (!isVirtual) settings.Children.Add(Labeled("Brightness", bright,"Set over DDC/CI, like the monitor's own buttons. DDC/CI must be on in the monitor's menu. TVs usually don't support it."));
 
             var inputs = new List<int?> { null };
             inputs.AddRange(Ddc.Inputs.Select(x => (int?)x.Code));
             if (l.Input is { } li && !inputs.Contains(li)) inputs.Add(li);
             var input = Combo(inputs.Select(x => x is null ? "Leave as is" : Ddc.InputName(x.Value)), inputs.IndexOf(l.Input), i =>
                 App.Update(c => { var e = Entry(c, p.Id, l); if (e is not null) e.Input = inputs[i]; }));
-            settings.Children.Add(Labeled("Input", input, "Switch the monitor to another input over DDC/CI, for example a console or laptop. The screen then shows that device instead of this PC."));
+            if (!isVirtual) settings.Children.Add(Labeled("Input", input,"Switch the monitor to another input over DDC/CI, for example a console or laptop. The screen then shows that device instead of this PC."));
 
             Grid.SetRow(settings, row); Grid.SetColumn(settings, 0); Grid.SetColumnSpan(settings, 4);
             settings.Margin = new Thickness(0, 0, 0, 4);
