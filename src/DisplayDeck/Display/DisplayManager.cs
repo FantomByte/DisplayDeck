@@ -189,7 +189,25 @@ public static class DisplayManager
         Check(SetDisplayConfig((uint)chosen.Count, chosen.ToArray(), 0, null, SDC_APPLY | SDC_USE_SUPPLIED | SDC_ALLOW_CHANGES | SDC_SAVE), "SetDisplayConfig (topology)");
     }
 
+    /// <summary>
+    /// Positions (and resolutions) of the screens. Another program can change the screens in between, such as a
+    /// streaming host removing its virtual screen when it sees the switch, and Windows then refuses the layout read a
+    /// moment before (error 87): read it again and retry.
+    /// </summary>
     static void SetPositions(List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> layout)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try { TrySetPositions(layout); return; }
+            catch (InvalidOperationException ex) when (attempt < 4)   // what Ccd.Check throws
+            {
+                Log.Warn($"{ex.Message}; the screens may still be changing, trying again ({attempt}/3).");
+                Thread.Sleep(1500);
+            }
+        }
+    }
+
+    static void TrySetPositions(List<(LayoutEntry entry, MonitorInfo mon, int x, int y)> layout)
     {
         var map = layout.ToDictionary(l => l.mon.DevicePath, StringComparer.OrdinalIgnoreCase);
         var (paths, modes) = Query(QDC_ONLY_ACTIVE_PATHS);
