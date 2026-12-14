@@ -15,12 +15,27 @@ namespace DisplayDeck.Mqtt;
 ///   button.&lt;node&gt;_displays_workspace_&lt;id&gt;  (one per workspace)
 ///   switch.&lt;node&gt;_displays_tv               (TV power, if a TV is set up)
 ///   number.&lt;node&gt;_displays_volume_&lt;key&gt;    and switch.&lt;node&gt;_displays_mute_&lt;key&gt; (one per sound output)
+///   number.&lt;node&gt;_displays_volume_app_&lt;name&gt; and switch.&lt;node&gt;_displays_mute_app_&lt;name&gt; (one per app in the volume mixer)
+///   switch.&lt;node&gt;_displays_mic_mute        and switch.&lt;node&gt;_displays_mic_mute_&lt;key&gt; (default microphone, and each one)
+///   switch.&lt;node&gt;_displays_hdr_all         and switch.&lt;node&gt;_displays_hdr_&lt;screen&gt; (each screen that supports HDR)
+///   number.&lt;node&gt;_displays_brightness_all  and number.&lt;node&gt;_displays_brightness_&lt;screen&gt; (each screen with DDC/CI)
+/// Entities for devices that come and go stay, shown as unavailable while gone.
 /// Topic and unique-ID layout is compatible with the original Python bridge, so existing entities carry over.
 /// </summary>
 public sealed class HomeAssistantBridge : IAsyncDisposable
 {
+    /// <summary>A screen that is on, for HDR and brightness. Key is the hardware ID.</summary>
+    public sealed record ScreenExtra(string Key, string Name, bool HdrSupported, bool Hdr, int? Brightness);
+
     /// <summary>What the extra entities show, read whenever they're published.</summary>
-    public sealed record Extras(bool SoundFollows, IReadOnlyList<Workspace> Workspaces, string? TvName, bool? TvOn, IReadOnlyList<Audio.OutputState> Outputs);
+    public sealed record Extras(bool SoundFollows, IReadOnlyList<Workspace> Workspaces, string? TvName, bool? TvOn, IReadOnlyList<Audio.OutputState> Outputs,
+        IReadOnlyList<Audio.AppAudioState> Apps, IReadOnlyList<Audio.OutputState> Mics, IReadOnlyList<ScreenExtra> Screens);
+
+    /// <summary>Parts of Windows that open sound now and then (touch keyboard, Start, search); not worth an entity each.</summary>
+    static readonly HashSet<string> ShellApps = ["textinputhost", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "searchapp", "lockapp", "systemsettings", "applicationframehost"];
+
+    /// <summary>"app:Discord" → "discord": safe in topics and entity IDs.</summary>
+    static string Slug(string s) => System.Text.RegularExpressions.Regex.Replace(s.ToLowerInvariant(), "[^a-z0-9]+", "_").Trim('_');
 
     readonly MqttSettings _s;
     readonly Func<IReadOnlyList<Profile>> _profiles;
@@ -34,6 +49,12 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     string? _screensCount, _screensAttrs, _sound;
     readonly Dictionary<string, string> _lastExtras = new();
     readonly Dictionary<string, string> _knownOutputs = new();   // key → name of every sound output seen while running
+    readonly Dictionary<string, (string AppKey, string Name)> _knownApps = new();   // slug → app key and name
+    readonly Dictionary<string, string> _knownMics = new();      // key → name
+    readonly Dictionary<string, string> _knownHdr = new();       // screen slug → name, for screens that support HDR
+    readonly Dictionary<string, string> _knownBright = new();    // screen slug → name, for screens that answer over DDC/CI
+    readonly Dictionary<string, string> _screenKeys = new();     // screen slug → hardware ID
+    bool _announcing;
 
     public event Action<string>? ProfileRequested;     // profile id
     /// <summary>A command for the app: name and arguments, as for the Stream Deck connection.</summary>
@@ -154,25 +175,44 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
                     if (v >= 0) CommandRequested?.Invoke("volume", args);
                     break;
                 case "mute" when parts.Length > 1: args["device"] = parts[1]; args["on"] = payload; CommandRequested?.Invoke("mute", args); break;
+                case "app_volume" when parts.Length > 1 && _knownApps.TryGetValue(parts[1], out var av):
+                    if (Percent(payload) is { } ap) { args["device"] = av.AppKey; args["set"] = ap.ToString(); CommandRequested?.Invoke("volume", args); }
+                    break;
+                case "app_mute" when parts.Length > 1 && _knownApps.TryGetValue(parts[1], out var am):
+                    args["device"] = am.AppKey; args["on"] = payload; CommandRequested?.Invoke("mute", args); break;
+                case "mic_mute":
+                    args["device"] = parts.Length > 1 ? parts[1] : "default"; args["on"] = payload; CommandRequested?.Invoke("mic-mute", args); break;
+                case "hdr":
+                    args["screen"] = parts.Length > 1 ? _screenKeys.GetValueOrDefault(parts[1], parts[1]) : "all"; args["on"] = payload; CommandRequested?.Invoke("hdr", args); break;
+                case "brightness":
+                    if (Percent(payload) is { } bp) { args["screen"] = parts.Length > 1 ? _screenKeys.GetValueOrDefault(parts[1], parts[1]) : "all"; args["set"] = bp.ToString(); CommandRequested?.Invoke("brightness", args); }
+                    break;
                 default: Log.Warn($"MQTT: unknown command topic {topic}"); break;
             }
         }
         return Task.CompletedTask;
     }
 
+    static int? Percent(string payload) =>
+        double.TryParse(payload, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v >= 0
+            ? (int)Math.Round(Math.Min(v, 100)) : null;
+
     /// <summary>Announces the entities that match the Stream Deck actions, and removes ones that went away.</summary>
     async Task AnnounceExtrasAsync(Dictionary<string, object> device, CancellationToken ct)
     {
         var x = _extras();
         var now = new HashSet<string>();
-        async Task Entity(string component, string obj, Dictionary<string, object> cfg)
+        // avail: a second availability topic, for devices that come and go.
+        async Task Entity(string component, string obj, Dictionary<string, object> cfg, string? avail = null)
         {
             now.Add($"{component}/{obj}");
             cfg["unique_id"] = $"{Node}_display_{obj}";
             cfg["object_id"] = $"{Node}_display_{obj}";
-            if (obj.StartsWith("volume_") || obj.StartsWith("mute_"))
+            if (avail is null && (obj.StartsWith("volume_") || obj.StartsWith("mute_")))
+                avail = $"{Base}/volume/{obj[(obj.IndexOf('_') + 1)..]}/available";
+            if (avail is not null)
             {
-                cfg["availability"] = new[] { new Dictionary<string, string> { ["topic"] = AvailTopic }, new Dictionary<string, string> { ["topic"] = $"{Base}/volume/{obj[(obj.IndexOf('_') + 1)..]}/available" } };
+                cfg["availability"] = new[] { new Dictionary<string, string> { ["topic"] = AvailTopic }, new Dictionary<string, string> { ["topic"] = avail } };
                 cfg["availability_mode"] = "all";
             }
             else cfg["availability_topic"] = AvailTopic;
@@ -215,6 +255,63 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             });
             await PublishAsync($"{Base}/volume/{key}/available", x.Outputs.Any(o => o.Key == key) ? "online" : "offline", ct);
         }
+
+        // Apps in the volume mixer: there only while they play sound.
+        Remember(x);
+        foreach (var (slug, (_, name)) in _knownApps)
+        {
+            var avail = $"{Base}/app/{slug}/available";
+            await Entity("number", "volume_app_" + slug, new()
+            {
+                ["name"] = "Volume " + name, ["icon"] = "mdi:application-cog",
+                ["command_topic"] = $"{CmdTopic}/app_volume/{slug}", ["state_topic"] = $"{Base}/app_volume/{slug}",
+                ["min"] = 0, ["max"] = 100, ["step"] = 1, ["unit_of_measurement"] = "%", ["mode"] = "slider",
+            }, avail);
+            await Entity("switch", "mute_app_" + slug, new()
+            {
+                ["name"] = "Mute " + name, ["icon"] = "mdi:volume-off",
+                ["command_topic"] = $"{CmdTopic}/app_mute/{slug}", ["state_topic"] = $"{Base}/app_mute/{slug}",
+            }, avail);
+        }
+
+        // Microphones: the default one, and each one by name.
+        await Entity("switch", "mic_mute", new()
+        {
+            ["name"] = "Mute microphone", ["icon"] = "mdi:microphone-off",
+            ["command_topic"] = $"{CmdTopic}/mic_mute", ["state_topic"] = $"{Base}/mic_mute",
+        }, $"{Base}/mic/default/available");
+        foreach (var (key, name) in _knownMics)
+            await Entity("switch", "mic_mute_" + key, new()
+            {
+                ["name"] = "Mute " + name, ["icon"] = "mdi:microphone-off",
+                ["command_topic"] = $"{CmdTopic}/mic_mute/{key}", ["state_topic"] = $"{Base}/mic_mute/{key}",
+            }, $"{Base}/mic/{key}/available");
+
+        // HDR and brightness: each screen while it's on, and all screens together.
+        await Entity("switch", "hdr_all", new()
+        {
+            ["name"] = "HDR (all screens)", ["icon"] = "mdi:hdr",
+            ["command_topic"] = $"{CmdTopic}/hdr", ["state_topic"] = $"{Base}/hdr",
+        }, $"{Base}/hdr/all/available");
+        foreach (var (slug, name) in _knownHdr)
+            await Entity("switch", "hdr_" + slug, new()
+            {
+                ["name"] = "HDR " + name, ["icon"] = "mdi:hdr",
+                ["command_topic"] = $"{CmdTopic}/hdr/{slug}", ["state_topic"] = $"{Base}/hdr/{slug}",
+            }, $"{Base}/hdr/{slug}/available");
+        await Entity("number", "brightness_all", new()
+        {
+            ["name"] = "Brightness (all screens)", ["icon"] = "mdi:brightness-6",
+            ["command_topic"] = $"{CmdTopic}/brightness", ["state_topic"] = $"{Base}/brightness",
+            ["min"] = 0, ["max"] = 100, ["step"] = 1, ["unit_of_measurement"] = "%", ["mode"] = "slider",
+        }, $"{Base}/brightness/all/available");
+        foreach (var (slug, name) in _knownBright)
+            await Entity("number", "brightness_" + slug, new()
+            {
+                ["name"] = "Brightness " + name, ["icon"] = "mdi:brightness-6",
+                ["command_topic"] = $"{CmdTopic}/brightness/{slug}", ["state_topic"] = $"{Base}/brightness/{slug}",
+                ["min"] = 0, ["max"] = 100, ["step"] = 1, ["unit_of_measurement"] = "%", ["mode"] = "slider",
+            }, $"{Base}/brightness/{slug}/available");
         // Workspaces that were deleted (or the TV removed) while we were running.
         foreach (var gone in _announcedExtras.Except(now).ToList())
         {
@@ -227,18 +324,79 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         await PublishExtrasAsync(ct);
     }
 
-    /// <summary>Publishes the state of the extra entities that changed since last time.</summary>
+    /// <summary>Adds the apps, microphones and screens seen now to those known; true if any is new.</summary>
+    bool Remember(Extras x)
+    {
+        bool added = false;
+        void Add<T>(Dictionary<string, T> d, string key, T value) { if (!d.ContainsKey(key)) added = true; d[key] = value; }
+        foreach (var a in x.Apps)
+            if (Slug(a.Key[(a.Key.IndexOf(':') + 1)..]) is { Length: > 0 } s && !ShellApps.Contains(s)) Add(_knownApps, s, (a.Key, a.Name));
+        foreach (var m in x.Mics) Add(_knownMics, m.Key, m.Name);
+        foreach (var s in x.Screens)
+        {
+            var slug = Slug(s.Key);
+            _screenKeys[slug] = s.Key;
+            if (s.HdrSupported) Add(_knownHdr, slug, s.Name);
+            if (s.Brightness is not null) Add(_knownBright, slug, s.Name);
+        }
+        return added;
+    }
+
+    /// <summary>Publishes the state of the extra entities that changed since last time; announces apps, microphones and screens seen for the first time.</summary>
     public async Task PublishExtrasAsync(CancellationToken ct = default)
     {
         if (!_client.IsConnected) return;
         if (ct == default) ct = _cts.Token;
         var x = _extras();
+        if (!_announcing && (Remember(x) || x.Outputs.Any(o => !_knownOutputs.ContainsKey(o.Key))))
+        {
+            _announcing = true;
+            try { await AnnounceAsync(ct); } finally { _announcing = false; }
+            return;
+        }
         var states = new Dictionary<string, string> { [$"{Base}/sound_follow"] = x.SoundFollows ? "ON" : "OFF" };
         if (x.TvName is not null) states[$"{Base}/tv"] = x.TvOn == true ? "ON" : "OFF";
         foreach (var o in x.Outputs)
         {
             states[$"{Base}/volume/{o.Key}"] = o.Volume.ToString();
             states[$"{Base}/mute/{o.Key}"] = o.Muted ? "ON" : "OFF";
+        }
+
+        string On(bool b) => b ? "online" : "offline";
+        foreach (var slug in _knownApps.Keys)
+        {
+            var a = x.Apps.FirstOrDefault(a => _knownApps[slug].AppKey == a.Key);
+            states[$"{Base}/app/{slug}/available"] = On(a is not null);
+            if (a is null) continue;
+            states[$"{Base}/app_volume/{slug}"] = a.Volume.ToString();
+            states[$"{Base}/app_mute/{slug}"] = a.Muted ? "ON" : "OFF";
+        }
+        var defMic = x.Mics.FirstOrDefault(m => m.IsDefault);
+        states[$"{Base}/mic/default/available"] = On(defMic is not null);
+        if (defMic is not null) states[$"{Base}/mic_mute"] = defMic.Muted ? "ON" : "OFF";
+        foreach (var key in _knownMics.Keys)
+        {
+            var m = x.Mics.FirstOrDefault(m => m.Key == key);
+            states[$"{Base}/mic/{key}/available"] = On(m is not null);
+            if (m is not null) states[$"{Base}/mic_mute/{key}"] = m.Muted ? "ON" : "OFF";
+        }
+        var hdrScreens = x.Screens.Where(s => s.HdrSupported).ToList();
+        states[$"{Base}/hdr/all/available"] = On(hdrScreens.Count > 0);
+        if (hdrScreens.Count > 0) states[$"{Base}/hdr"] = hdrScreens.All(s => s.Hdr) ? "ON" : "OFF";
+        foreach (var slug in _knownHdr.Keys)
+        {
+            var s = hdrScreens.FirstOrDefault(s => Slug(s.Key) == slug);
+            states[$"{Base}/hdr/{slug}/available"] = On(s is not null);
+            if (s is not null) states[$"{Base}/hdr/{slug}"] = s.Hdr ? "ON" : "OFF";
+        }
+        var lit = x.Screens.Where(s => s.Brightness is not null).ToList();
+        states[$"{Base}/brightness/all/available"] = On(lit.Count > 0);
+        if (lit.Count > 0) states[$"{Base}/brightness"] = ((int)Math.Round(lit.Average(s => s.Brightness!.Value))).ToString();
+        foreach (var slug in _knownBright.Keys)
+        {
+            var s = lit.FirstOrDefault(s => Slug(s.Key) == slug);
+            states[$"{Base}/brightness/{slug}/available"] = On(s is not null);
+            if (s is not null) states[$"{Base}/brightness/{slug}"] = s.Brightness!.Value.ToString();
         }
         try
         {

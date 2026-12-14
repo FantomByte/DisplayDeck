@@ -188,6 +188,13 @@ MQTT topics (node ID defaults to the lowercase computer name):
 | `displayprofiles/<node>/cmd/tv` | `ON`, `OFF` or `toggle` (state in `.../tv`) |
 | `displayprofiles/<node>/cmd/volume/<key>` | Volume 0–100 for a sound output (state in `.../volume/<key>`) |
 | `displayprofiles/<node>/cmd/mute/<key>` | `ON`, `OFF` or `toggle` (state in `.../mute/<key>`) |
+| `displayprofiles/<node>/cmd/app_volume/<app>` | Volume 0–100 for an app in the volume mixer (state in `.../app_volume/<app>`) |
+| `displayprofiles/<node>/cmd/app_mute/<app>` | `ON`, `OFF` or `toggle` for an app (state in `.../app_mute/<app>`) |
+| `displayprofiles/<node>/cmd/mic_mute[/<key>]` | `ON`, `OFF` or `toggle` for the default microphone, or one by key (state in `.../mic_mute[/<key>]`) |
+| `displayprofiles/<node>/cmd/hdr[/<screen>]` | `ON`, `OFF` or `toggle` for every HDR screen, or one (state in `.../hdr[/<screen>]`) |
+| `displayprofiles/<node>/cmd/brightness[/<screen>]` | Brightness 0–100 for every screen with DDC/CI, or one (state in `.../brightness[/<screen>]`) |
+
+Everything the Stream Deck plugin can do has a matching entity: the profile select and buttons, **Rescue**, **Sound follows the window**, a button per workspace, **TV power**, and, for each device, **Volume**/**Mute** sliders and switches for sound outputs and apps, **Mute microphone** (the default one, plus one per microphone), **HDR** (all screens, plus one per screen that supports it) and **Brightness** (all screens, plus one per monitor that answers over DDC/CI). Apps get entities the first time they play sound while DisplayDeck runs. Devices that are unplugged, turned off or not playing show as unavailable.
 
 ## Stream Deck
 

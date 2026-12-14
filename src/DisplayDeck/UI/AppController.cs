@@ -139,6 +139,8 @@ public sealed class AppController
     /// <summary>What the Stream Deck plugin shows: the active profile, one being switched to, and the list of profiles.</summary>
     void PublishApiState()
     {
+        // Home Assistant shows the same controls; it only sends what changed.
+        if (_bridge is not null && BridgeConnected) _ = _bridge.PublishExtrasAsync();
         if (_api is null) return;
         var json = System.Text.Json.JsonSerializer.Serialize(new
         {
@@ -217,7 +219,7 @@ public sealed class AppController
         _mics = mics;
         if (key == _outputsKey && appsKey == _appsKey)
         {
-            if (micsChanged) PublishApiState();   // only the Stream Deck shows microphones
+            if (micsChanged) PublishApiState();
             return;
         }
         bool listChanged = string.Join("|", now.Select(o => o.Id + o.Name)) != string.Join("|", _outputs.Select(o => o.Id + o.Name));
@@ -288,6 +290,8 @@ public sealed class AppController
     {
         List<MonitorInfo> mons;
         try { mons = DisplayManager.GetMonitors(); } catch { return; }
+        // Over Remote Desktop the only screen is the remote one; there's nothing to dim or switch to HDR.
+        if (System.Windows.Forms.SystemInformation.TerminalServerSession) mons = [];
         var names = ScreenNames(mons);
         var now = mons.Where(m => m.Active).OrderBy(m => m.X)
             .Select(m => new ScreenState(m.HardwareId, m.DevicePath, names[m.DevicePath], m.GdiName, m.HdrSupported, m.HdrEnabled, VirtualDisplay.IsVirtual(m.HardwareId))).ToList();
@@ -603,7 +607,8 @@ public sealed class AppController
         if (key is null || string.IsNullOrWhiteSpace(m.Host)) { BridgeStatusChanged?.Invoke(); return; }
 
         _bridge = new HomeAssistantBridge(m, () => _config.Profiles, () => new HomeAssistantBridge.Extras(
-            _config.SoundFollowsWindow, _config.Workspaces, TvConfigured ? _config.Tv!.Name : null, TvIsOn, _outputs));
+            _config.SoundFollowsWindow, _config.Workspaces, TvConfigured ? _config.Tv!.Name : null, TvIsOn, _outputs, _apps, _mics,
+            _screens.Where(s => !s.Virtual).Select(s => new HomeAssistantBridge.ScreenExtra(s.Key, s.Name, s.HdrSupported, s.Hdr, _brightness.GetValueOrDefault(s.DevicePath))).ToList()));
         var ui = Application.Current.Dispatcher;
         _bridge.ProfileRequested += id => ui.BeginInvoke(() => _ = SwitchAsync(id, "Home Assistant"));
         _bridge.CommandRequested += (cmd, args) => ui.BeginInvoke(() => _ = RunCommandAsync(cmd, k => args.GetValueOrDefault(k), "Home Assistant"));
