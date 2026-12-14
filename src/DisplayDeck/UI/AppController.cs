@@ -601,6 +601,13 @@ public sealed class AppController
     public async Task<int?> RemoveGoneDevicesAsync() =>
         _bridge is { } b && BridgeConnected ? await b.RemoveGoneAsync(all: true) : null;
 
+    /// <summary>Turns the sound entities in Home Assistant on or off; when off, the ones already there are removed.</summary>
+    public void SetSoundEntities(bool on)
+    {
+        Update(c => c.Mqtt.SoundEntities = on);   // announces again, with or without them
+        if (!on && _bridge is { } b && BridgeConnected) _ = b.RemoveGoneAsync(all: false);   // and ones from earlier runs
+    }
+
     async Task RestartBridgeIfNeededAsync()
     {
         var m = _config.Mqtt;
@@ -613,7 +620,7 @@ public sealed class AppController
         _bridge = new HomeAssistantBridge(m, () => _config.Profiles, () => new HomeAssistantBridge.Extras(
             _config.SoundFollowsWindow, _config.Workspaces, TvConfigured ? _config.Tv!.Name : null, TvIsOn, _outputs, _apps, _mics,
             _screens.Where(s => !s.Virtual).Select(s => new HomeAssistantBridge.ScreenExtra(s.Key, s.Name, s.HdrSupported, s.Hdr, _brightness.GetValueOrDefault(s.DevicePath))).ToList()),
-            () => _config.Mqtt.RemoveAfterDays);
+            () => _config.Mqtt.RemoveAfterDays, () => _config.Mqtt.SoundEntities);
         var ui = Application.Current.Dispatcher;
         // Saved without Update(), which would announce everything to Home Assistant again.
         _bridge.LastSeenChanged += seen => ui.BeginInvoke(() => { _config.Mqtt.LastSeen = seen; _config.Save(); });

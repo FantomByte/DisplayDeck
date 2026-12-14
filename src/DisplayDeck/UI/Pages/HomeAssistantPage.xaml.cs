@@ -37,6 +37,7 @@ public partial class HomeAssistantPage : Page
                                  "microphone mute, and HDR and brightness for each screen.";
         DeviceDescription.TextWrapping = TextWrapping.Wrap;
 
+        SoundSwitch.IsChecked = m.SoundEntities;
         _loadingRemoveAfter = true;
         RemoveAfterBox.ItemsSource = RemoveAfterChoices.Select(c => c.Label).ToList();
         int i = Array.FindIndex(RemoveAfterChoices, c => c.Days == m.RemoveAfterDays);
@@ -47,6 +48,8 @@ public partial class HomeAssistantPage : Page
 
     static readonly (int Days, string Label)[] RemoveAfterChoices = [(7, "After a week"), (30, "After 30 days"), (90, "After 90 days"), (0, "Never")];
     bool _loadingRemoveAfter;
+
+    void Sound_Click(object sender, RoutedEventArgs e) => App.SetSoundEntities(SoundSwitch.IsChecked == true);
 
     void RemoveAfter_Changed(object sender, SelectionChangedEventArgs e)
     {

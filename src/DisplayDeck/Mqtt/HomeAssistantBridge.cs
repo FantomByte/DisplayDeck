@@ -67,6 +67,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     readonly HashSet<string> _onlineAvail = new();        // device availability topics that are online now
     readonly Dictionary<string, string> _lastSeen;        // "component/obj" → yyyy-MM-dd
     readonly Func<int> _removeAfterDays;
+    readonly Func<bool> _soundEntities;
     DateTime _connectedAt;
     string? _cleanedOn;
     readonly SemaphoreSlim _cleanup = new(1, 1);
@@ -97,13 +98,14 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
 
     string ConfigFilter => $"{_s.DiscoveryPrefix}/+/{Node}_display/+/config";
 
-    public HomeAssistantBridge(MqttSettings settings, Func<IReadOnlyList<Profile>> profiles, Func<Extras> extras, Func<int>? removeAfterDays = null)
+    public HomeAssistantBridge(MqttSettings settings, Func<IReadOnlyList<Profile>> profiles, Func<Extras> extras, Func<int>? removeAfterDays = null, Func<bool>? soundEntities = null)
     {
         _s = settings;
         _profiles = profiles;
         _extras = extras;
         _lastSeen = new(settings.LastSeen ?? new());
         _removeAfterDays = removeAfterDays ?? (() => settings.RemoveAfterDays);
+        _soundEntities = soundEntities ?? (() => settings.SoundEntities);
         _client = new MqttClientFactory().CreateMqttClient();
         _client.ApplicationMessageReceivedAsync += OnMessage;
         _client.DisconnectedAsync += e =>
@@ -275,9 +277,15 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             bool changed = false;
             lock (_lastSeen)
             {
+                bool sound = _soundEntities();
                 foreach (var (id, retainedAvail) in _retained.ToArray())
                 {
                     var avail = retainedAvail ?? _availOf.GetValueOrDefault(id);
+                    if (!sound && IsSoundEntity(id[(id.IndexOf('/') + 1)..]) && !announced.Contains(id))
+                    {
+                        remove.Add((id, avail ?? id));   // sound entities are turned off
+                        continue;
+                    }
                     if (avail is null)
                     {
                         // Not a device entity: remove it if it wasn't announced (a profile, workspace or TV deleted while the app was closed, or an old leftover).
@@ -367,7 +375,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     /// <summary>Announces the entities that match the Stream Deck actions, and removes ones that went away.</summary>
     async Task<HashSet<string>> AnnounceExtrasAsync(Dictionary<string, object> device, CancellationToken ct)
     {
-        var x = _extras();
+        var x = ReadExtras();
         var now = new HashSet<string>();
         // avail: a second availability topic, for devices that come and go.
         async Task Entity(string component, string obj, Dictionary<string, object> cfg, string? avail = null)
@@ -443,7 +451,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         }
 
         // Microphones: the default one, and each one by name.
-        await Entity("switch", "mic_mute", new()
+        if (_soundEntities()) await Entity("switch", "mic_mute", new()
         {
             ["name"] = "Mute microphone", ["icon"] = "mdi:microphone-off",
             ["command_topic"] = $"{CmdTopic}/mic_mute", ["state_topic"] = $"{Base}/mic_mute",
@@ -493,6 +501,18 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
         return now;
     }
 
+    /// <summary>The extras, without sound outputs, apps and microphones when their entities are turned off.</summary>
+    Extras ReadExtras()
+    {
+        var x = _extras();
+        if (_soundEntities()) return x;
+        lock (_knownLock) { _knownOutputs.Clear(); _knownApps.Clear(); _knownMics.Clear(); }
+        return x with { Outputs = [], Apps = [], Mics = [] };
+    }
+
+    /// <summary>Entities for sound: volume and mute of outputs and apps, and microphone mute.</summary>
+    static bool IsSoundEntity(string obj) => obj.StartsWith("volume_", StringComparison.Ordinal) || obj.StartsWith("mute_", StringComparison.Ordinal) || obj.StartsWith("mic_mute", StringComparison.Ordinal);
+
     /// <summary>Adds the apps, microphones and screens seen now to those known; true if any is new.</summary>
     bool Remember(Extras x)
     {
@@ -521,7 +541,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
     {
         if (!_client.IsConnected) return;
         if (ct == default) ct = _cts.Token;
-        var x = _extras();
+        var x = ReadExtras();
         if (!_announcing && (Remember(x) || x.Outputs.Any(o => !_knownOutputs.ContainsKey(o.Key))))
         {
             await AnnounceAsync(ct);
@@ -546,7 +566,7 @@ public sealed class HomeAssistantBridge : IAsyncDisposable
             states[$"{Base}/app_mute/{slug}"] = a.Muted ? "ON" : "OFF";
         }
         var defMic = x.Mics.FirstOrDefault(m => m.IsDefault);
-        states[$"{Base}/mic/default/available"] = On(defMic is not null);
+        if (_soundEntities()) states[$"{Base}/mic/default/available"] = On(defMic is not null);
         if (defMic is not null) states[$"{Base}/mic_mute"] = defMic.Muted ? "ON" : "OFF";
         foreach (var key in _knownMics.Keys.ToArray())
         {

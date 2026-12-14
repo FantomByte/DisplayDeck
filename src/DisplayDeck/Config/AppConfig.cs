@@ -87,6 +87,8 @@ public sealed class MqttSettings
     public string NodeId { get; set; } = "";
     /// <summary>When each device with Home Assistant entities (sound output, app, microphone, screen) was last connected, as yyyy-MM-dd.</summary>
     public Dictionary<string, string> LastSeen { get; set; } = new();
+    /// <summary>Add volume and mute entities for sound outputs and apps, and microphone mute.</summary>
+    public bool SoundEntities { get; set; } = true;
     /// <summary>Remove entities of devices that haven't been connected for this many days; 0 keeps them.</summary>
     public int RemoveAfterDays { get; set; } = 30;
 

@@ -95,6 +95,16 @@
             </ui:CardControl.Header>
         </ui:CardControl>
 
+        <ui:CardControl Icon="{ui:SymbolIcon Speaker224}" Margin="0,4,0,0">
+            <ui:CardControl.Header>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource CardTitle}" Text="Sound controls" />
+                    <TextBlock Style="{StaticResource CardDescription}" TextWrapping="Wrap"
+                               Text="Volume sliders and mute switches for each sound output and each app that plays sound, and microphone mute. Turning this off removes them from Home Assistant; the Sound output sensor stays." />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch x:Name="SoundSwitch" Click="Sound_Click" />
+        </ui:CardControl>
         <ui:CardControl Icon="{ui:SymbolIcon History24}" Margin="0,4,0,0">
             <ui:CardControl.Header>
                 <StackPanel VerticalAlignment="Center">
