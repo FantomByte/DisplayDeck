@@ -87,7 +87,7 @@ Expand a profile on the **Profiles** page to change, without making a new profil
 A workspace is a set of programs, each started if it isn't running and put on a screen: maximized, on a half, a third or two thirds, or exactly where it was. In **Settings › Workspaces**, arrange your windows and click **Save open windows**, or build one by hand with **Add program**. Open a workspace with its own hotkey, from Stream Deck or Home Assistant, with `DisplayDeck.exe --workspace <name>`, or automatically after switching to a profile (**Open a workspace** in the profile's options).
 
 <p align="center">
-  <img src="docs/screenshots/workspaces.png" width="640" alt="A workspace with Chrome and VS Code side by side on the ultrawide, Spotify and Discord on the side monitors">
+  <img src="docs/screenshots/workspaces.png" width="640" alt="Workspaces page with a saved workspace and buttons to save open windows or start an empty one">
 </p>
 
 ## Virtual display
@@ -99,6 +99,10 @@ A virtual display is a screen that exists only inside Windows. Stream it to a ph
 - **Screens**: choose how many virtual screens Windows sees, their resolutions and refresh rates, then click **Apply**. The virtual screens flicker off for a moment while the driver restarts.
 - **In a profile**: turn the virtual screen on in Windows display settings and save the layout as a profile, like any other screen. Its **Resolution** and **Refresh** can then be changed in the profile, to any size. When you switch, DisplayDeck adds that resolution to the driver first if it's missing.
 - Streaming hosts such as Apollo make their own virtual screen while you stream. That one is separate, and DisplayDeck leaves it alone.
+
+<p align="center">
+  <img src="docs/screenshots/virtual-display.png" width="640" alt="Virtual display settings with the installed driver, number of screens, resolutions and refresh rates">
+</p>
 
 ## TV
 
@@ -134,6 +138,10 @@ The app checks GitHub for a new release twice a day and shows a notification. **
 
 **Test versions:** turn on **Get test versions** in **Settings › About** to also get pre-releases (tags like `v0.9.0-beta.1`) and try new features before they're released. Turn it off to stay on regular releases: you move to the next one when it comes out.
 
+<p align="center">
+  <img src="docs/screenshots/about.png" width="640" alt="About page with update checks, the Get test versions switch, Copy diagnostics and the command line">
+</p>
+
 ## Home Assistant
 
 1. In Home Assistant, create a user for the app (Settings › People › Users). With the Mosquitto broker app, Home Assistant users work as MQTT logins.
@@ -152,6 +160,10 @@ The app checks GitHub for a new release twice a day and shows a notification. **
      - `number.<pc>_displays_volume_<output>` and `switch.<pc>_displays_mute_<output>`: a volume slider and mute for each sound output. An output that isn't connected (say, a TV that's off) shows as unavailable.
 
 Use them on dashboards, in automations (`select.select_option` / `button.press`), or by voice.
+
+<p align="center">
+  <img src="docs/screenshots/home-assistant.png" width="640" alt="Home Assistant settings with the MQTT broker, Sound controls and removal of old devices">
+</p>
 
 ### Automations on a switch
 
@@ -212,7 +224,6 @@ Everything the Stream Deck plugin can do has a matching entity: the profile sele
 - **Mic mute**: mutes or unmutes the default microphone, or one you pick; shows a struck-out mic while it is muted, however it was muted.
 - **HDR**: turns HDR on or off for one screen, or every screen that is on and supports it; lit while HDR is on.
 - **Brightness**, for **Stream Deck+** dials (also works on keys): one monitor, or all of them, over DDC/CI like the monitor's own buttons. Turn to change it; push to switch between full brightness and a level you choose. DDC/CI must be on in the monitor's menu; TVs and virtual screens usually don't support it.
-
 - **Monitor input**: switches a monitor to another input over DDC/CI, for example to a console or a work laptop, and lights up while the monitor shows it. Optionally, pressing again goes back to another input. The list shows the inputs the monitor reports. To switch back from the key, the monitor has to stay connected to this PC while it shows the other input; most do over HDMI, some turn the PC's input off over DisplayPort.
 
 After updating DisplayDeck, click **Reinstall plugin** on the Stream Deck page to get new keys.
@@ -220,6 +231,10 @@ After updating DisplayDeck, click **Reinstall plugin** on the Stream Deck page t
 The plugin talks to the app over `127.0.0.1` only, with a secret key that is written into the plugin when you install it. After moving `config.json` to another PC, click **Reinstall plugin**. If port `47821` is taken by another program, change `streamDeckPort` in `config.json`, restart the app and reinstall the plugin.
 
 Without the plugin, keys can still switch profiles (but not light up) with a **Hotkey** action that sends the profile's shortcut, a shortcut from **Create shortcuts** dragged onto a key, or an **Open** action with the profile's command (all explained on that page).
+
+<p align="center">
+  <img src="docs/screenshots/stream-deck.png" width="640" alt="Stream Deck settings with the plugin and the other ways to put profiles on keys">
+</p>
 
 ## Command line
 
