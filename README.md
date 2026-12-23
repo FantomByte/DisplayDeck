@@ -8,6 +8,14 @@
 
 A portable Windows tray app that switches your whole setup with one press: which screens are on and how they're arranged, the sound output, the TV, and the programs on each screen. Switch from a hotkey, the tray, a **Stream Deck** or **Home Assistant**.
 
+## AI notice
+
+This project was built with AI, which did most of the work.
+
+I don't care if something is built by AI, as long as it works. I'm not a programmer and I don't enjoy coding, but I had a need, and I was able to get a working tool to fill it with minimal programming knowledge.
+
+If you don't like that, don't use the tool. It's free, so why should I care? Go live your life how you see fit.
+
 ## Features
 
 | | |
