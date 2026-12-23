@@ -60,7 +60,7 @@ To change a profile later, arrange the screens and use **Update from current lay
 
 ### "Windows protected your PC"
 
-Until code signing is set up (see [Code signing policy](#code-signing-policy)), the exe isn't signed, so the first time you run a download of it, Microsoft Defender SmartScreen may show **Windows protected your PC**. Click **More info**, check that the app is *DisplayDeck.exe*, then click **Run anyway**. Windows remembers that choice for this exe.
+The exe isn't code-signed, so the first time you run a download of it, Microsoft Defender SmartScreen may show **Windows protected your PC**. Click **More info**, check that the app is *DisplayDeck.exe*, then click **Run anyway**. Windows remembers that choice for this exe.
 
 You can also clear the warning before running it: right-click the downloaded zip › **Properties** › tick **Unblock** › **OK**, then unzip. Updates installed from **Settings › About** don't show the warning.
 
@@ -286,16 +286,9 @@ Tests run on every push and must pass before anything is built or released:
 dotnet test tests/DisplayDeck.Tests
 ```
 
-## Code signing policy
+## Privacy
 
-Free code signing for Windows releases is provided by [SignPath.io](https://about.signpath.io), with a certificate from the [SignPath Foundation](https://signpath.org).
-
-- **Committers and reviewers:** [FantomByte](https://github.com/FantomByte)
-- **Approvers:** [FantomByte](https://github.com/FantomByte)
-
-Only releases built by this repository's GitHub Actions workflow from tagged source are signed; each signing request is approved by hand.
-
-**Privacy:** DisplayDeck doesn't send information to any networked system unless you ask it to. It talks to the MQTT broker you configure (Home Assistant), to your TV on your local network, and to the Stream Deck app on this PC only, and it checks GitHub for new releases (which you can turn off in **Settings › About**).
+DisplayDeck doesn't send information to any networked system unless you ask it to. It talks to the MQTT broker you configure (Home Assistant), to your TV on your local network, and to the Stream Deck app on this PC only, and it checks GitHub for new releases (which you can turn off in **Settings › About**).
 
 ## License
 
